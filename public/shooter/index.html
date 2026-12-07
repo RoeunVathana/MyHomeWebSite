@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Survival Battle Royale — Single-File Edition</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0d1f14; color: #f8fafc;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      user-select: none;
+    }
+    canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+    /* Top-left Mini-Map */
+    .minimap-wrap {
+      position: fixed; top: 14px; left: 14px; z-index: 10;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    #minimap {
+      width: 148px; height: 148px; border-radius: 12px;
+      border: 2px solid rgba(56, 189, 248, 0.55);
+      background: rgba(8, 15, 28, 0.9);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+    .zone-pill {
+      font-size: 11px; font-weight: 700; text-align: center;
+      padding: 4px 8px; border-radius: 8px;
+      background: rgba(9, 15, 30, 0.86);
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+    .zone-pill.danger { border-color: #ef4444; color: #fca5a5; }
+
+    /* Top-right Stats */
+    .top-right {
+      position: fixed; top: 14px; right: 14px; z-index: 10;
+      display: flex; gap: 8px; align-items: center;
+    }
+    .stat-pill {
+      padding: 8px 13px; border-radius: 999px;
+      background: rgba(9, 15, 30, 0.84);
+      border: 1px solid rgba(255,255,255,0.16);
+      font-size: 12px; font-weight: 700;
+    }
+    .btn {
+      padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(15, 23, 42, 0.88); color: #f8fafc;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .btn.primary {
+      background: linear-gradient(135deg, #a3e635, #38bdf8);
+      color: #07111e; border: none;
+    }
+
+    /* Interact Prompt */
+    .prompt {
+      position: fixed; bottom: 110px; left: 50%; transform: translateX(-50%);
+      z-index: 12; padding: 8px 16px; border-radius: 999px;
+      background: rgba(9, 15, 30, 0.92); border: 1px solid #38bdf8;
+      font-size: 13px; font-weight: 700; display: none;
+    }
+
+    /* Bottom HUD */
+    .bottom-hud {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 10; display: flex; align-items: center; gap: 14px;
+      padding: 10px 16px; border-radius: 16px;
+      background: rgba(9, 15, 30, 0.88);
+      border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(10px);
+      max-width: calc(100vw - 24px); flex-wrap: wrap;
+    }
+    .bars { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+    .bar-row { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; }
+    .track { flex: 1; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }
+    .fill-hp { height: 100%; background: linear-gradient(90deg, #ef4444, #4ade80); }
+    .fill-armor { height: 100%; background: #a855f7; }
+    .weapon-slots { display: flex; gap: 6px; }
+    .slot {
+      padding: 6px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 700;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+      cursor: pointer;
+    }
+    .slot.active { border-color: #38bdf8; background: rgba(56, 189, 248, 0.18); }
+    .hotkeys { font-size: 11px; color: #94a3b8; }
+
+    /* Storm Vignette */
+    .storm-vignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 5;
+      box-shadow: inset 0 0 95px rgba(239, 68, 68, 0.6);
+      display: none;
+    }
+
+    /* Backpack & End Modals */
+    .modal {
+      position: fixed; inset: 0; z-index: 30; display: none;
+      place-items: center; background: rgba(6, 12, 24, 0.78);
+      backdrop-filter: blur(8px);
+    }
+    .modal.open { display: grid; }
+    .modal-card {
+      width: min(440px, calc(100vw - 28px)); padding: 22px; border-radius: 18px;
+      background: #0f172a; border: 1px solid rgba(255,255,255,0.16);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .bag-list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; }
+    .bag-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.05);
+      font-size: 13px;
+    }
+    .bag-actions { display: flex; gap: 6px; }
+    .mini-btn {
+      padding: 4px 9px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.1); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .mini-btn.use { background: #22c55e; color: #052e16; border: none; }
+    .mini-btn.drop { background: #ef4444; color: #fff; border: none; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="stormVignette" class="storm-vignette"></div>
+
+  <div class="minimap-wrap">
+    <canvas id="minimap" width="148" height="148"></canvas>
+    <div id="zonePill" class="zone-pill">Safe Zone: 20s</div>
+  </div>
+
+  <div class="top-right">
+    <div id="alivePill" class="stat-pill">Alive: 15</div>
+    <div id="killsPill" class="stat-pill">Kills: 0</div>
+    <button id="bagBtn" class="btn">Bag (B)</button>
+    <button id="muteBtn" class="btn">🔊 Sound</button>
+  </div>
+
+  <div id="prompt" class="prompt"></div>
+
+  <div class="bottom-hud">
+    <div class="bars">
+      <div class="bar-row">
+        <span id="hpText">HP 100</span>
+        <div class="track"><div id="hpFill" class="fill-hp" style="width:100%"></div></div>
+      </div>
+      <div class="bar-row">
+        <span id="armorText">Armor 0</span>
+        <div class="track"><div id="armorFill" class="fill-armor" style="width:0%"></div></div>
+      </div>
+    </div>
+    <div class="weapon-slots">
+      <div id="slot0" class="slot active">[1] Pistol</div>
+      <div id="slot1" class="slot">[2] Empty</div>
+    </div>
+    <div id="ammoText" class="stat-pill">12 / ∞</div>
+    <div class="hotkeys">WASD Move • Mouse Aim/Shoot • R Reload • F Loot/Door • H Heal • B/Tab Bag</div>
+  </div>
+
+  <div id="bagModal" class="modal">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 id="bagTitle">Backpack (0/10)</h3>
+        <button id="closeBagBtn" class="btn">Close</button>
+      </div>
+      <div id="bagList" class="bag-list"></div>
+    </div>
+  </div>
+
+  <div id="endModal" class="modal">
+    <div class="modal-card" style="text-align:center;">
+      <h2 id="endTitle">Eliminated</h2>
+      <p id="endStats">Kills: 0</p>
+      <button id="restartBtn" class="btn primary">Play Again</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const minimap = document.getElementById('minimap');
+    const mctx = minimap.getContext('2d');
+
+    const MAP_SIZE = 2600;
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+
+    // === Web Audio API Synthesizer ===
+    const audio = {
+      ctx: null,
+      muted: false,
+      init() {
+        if (this.muted) return null;
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return this.ctx;
+      },
+      tone(freq, dur, type, vol, endFreq) {
+        const c = this.init(); if (!c) return;
+        const t = c.currentTime;
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = type; o.frequency.setValueAtTime(freq, t);
+        if (endFreq) o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g); g.connect(c.destination);
+        o.start(t); o.stop(t + dur);
+      },
+      noise(dur, freq, vol) {
+        const c = this.init(); if (!c) return;
+        const len = Math.floor(c.sampleRate * dur);
+        const buf = c.createBuffer(1, len, c.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        const src = c.createBufferSource(); src.buffer = buf;
+        const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+        const g = c.createGain(); const t = c.currentTime;
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(f); f.connect(g); g.connect(c.destination);
+        src.start(t);
+      },
+      shoot(wKey, vol = 1) {
+        if (wKey === 'pistol') { this.noise(0.09, 1800, 0.2 * vol); this.tone(220, 0.08, 'triangle', 0.14 * vol, 70); }
+        else if (wKey === 'ak47') { this.noise(0.11, 1400, 0.25 * vol); this.tone(165, 0.09, 'sawtooth', 0.16 * vol, 55); }
+        else if (wKey === 'shotgun') { this.noise(0.22, 950, 0.34 * vol); this.tone(120, 0.16, 'sawtooth', 0.22 * vol, 40); }
+        else if (wKey === 'sniper') { this.noise(0.28, 2200, 0.32 * vol); this.tone(320, 0.22, 'sawtooth', 0.2 * vol, 45); }
+      },
+      reload() { this.tone(520, 0.05, 'square', 0.08, 380); setTimeout(() => this.tone(760, 0.06, 'square', 0.09, 920), 110); },
+      pickup() { this.tone(540, 0.08, 'sine', 0.12, 820); setTimeout(() => this.tone(820, 0.1, 'sine', 0.12, 1080), 65); },
+      door() { this.tone(160, 0.18, 'sawtooth', 0.07, 230); },
+      crateBreak() { this.noise(0.18, 650, 0.25); this.tone(110, 0.14, 'triangle', 0.15, 45); },
+    };
+
+    const WEAPONS = {
+      pistol:  { key: 'pistol',  name: 'Pistol',       dmg: 22, rate: 0.28, mag: 12, reload: 1.0, speed: 780,  spread: 0.04,  pellets: 1, range: 520, color: '#94a3b8', shake: 2.5 },
+      ak47:    { key: 'ak47',    name: 'AK-47',        dmg: 28, rate: 0.11, mag: 30, reload: 1.5, speed: 920,  spread: 0.07,  pellets: 1, range: 640, color: '#f59e0b', shake: 4.0 },
+      shotgun: { key: 'shotgun', name: 'Shotgun',      dmg: 16, rate: 0.72, mag: 6,  reload: 1.6, speed: 740,  spread: 0.22,  pellets: 5, range: 340, color: '#ef4444', shake: 8.0 },
+      sniper:  { key: 'sniper',  name: 'Sniper Rifle', dmg: 82, rate: 1.15, mag: 5,  reload: 1.8, speed: 1400, spread: 0.008, pellets: 1, range: 980, color: '#38bdf8', shake: 10.0 },
+    };
+
+    let state = null;
+    function initGame() {
+      const buildings = [
+        { name: 'My Home',    x: 420,  y: 440,  w: 320, h: 240, floor: '#5c4033', roof: '#1e293b', door: { x: 545, y: 680, w: 70, open: false } },
+        { name: 'Loot Cabin', x: 1820, y: 420,  w: 280, h: 220, floor: '#4a3b32', roof: '#273549', door: { x: 1925, y: 640, w: 70, open: false } },
+        { name: 'Warehouse',  x: 1120, y: 1120, w: 420, h: 300, floor: '#475569', roof: '#1e293b', door: { x: 1290, y: 1420, w: 80, open: false } },
+        { name: 'Safe House', x: 460,  y: 1840, w: 300, h: 220, floor: '#52443a', roof: '#273549', door: { x: 575, y: 1840, w: 70, open: false } },
+        { name: 'Outpost',    x: 1840, y: 1820, w: 320, h: 240, floor: '#3b4252', roof: '#1e293b', door: { x: 1965, y: 1820, w: 70, open: false } },
+      ];
+
+      const crates = [
+        { x: 485, y: 505, hp: 60, rare: true },  { x: 675, y: 505, hp: 60, rare: false },
+        { x: 1890, y: 480, hp: 60, rare: false },{ x: 2020, y: 540, hp: 75, rare: true },
+        { x: 1200, y: 1200, hp: 75, rare: true },{ x: 1440, y: 1200, hp: 75, rare: true },
+        { x: 540, y: 1930, hp: 60, rare: false },{ x: 1960, y: 1940, hp: 75, rare: true },
+      ];
+
+      const loot = [
+        { type: 'weapon', weaponKey: 'ak47', label: 'AK-47', x: 530, y: 600 },
+        { type: 'armor', label: 'Armor Vest', x: 640, y: 590 },
+        { type: 'medkit', label: 'Medkit', x: 1960, y: 500 },
+        { type: 'bag', level: 2, label: 'Lv.2 Bag (16)', x: 1280, y: 1290 },
+        { type: 'weapon', weaponKey: 'shotgun', label: 'Shotgun', x: 1380, y: 1290 },
+        { type: 'ammo', amount: 30, label: 'Ammo Box', x: 610, y: 1960 },
+        { type: 'bag', level: 3, label: 'Lv.3 Bag (20)', x: 1920, y: 1900 },
+        { type: 'weapon', weaponKey: 'sniper', label: 'Sniper Rifle', x: 2040, y: 1960 },
+      ];
+
+      const player = {
+        x: 580, y: 760, r: 17, angle: -Math.PI / 2,
+        hp: 100, maxHp: 100, armor: 0, maxArmor: 100,
+        bagLevel: 1, bagCap: 10,
+        slots: ['pistol', null], activeSlot: 0,
+        mags: { pistol: 12, ak47: 30, shotgun: 6, sniper: 5 },
+        reserveAmmo: 45,
+        bag: [
+          { type: 'medkit', label: 'Medkit', count: 1 },
+          { type: 'ammo', label: 'Ammo Box', count: 1 },
+        ],
+        reloading: 0, cooldown: 0, flash: 0, walkPhase: 0, kills: 0,
+      };
+
+      const bots = Array.from({ length: 14 }, (_, i) => {
+        const a = (i / 14) * Math.PI * 2;
+        return {
+          x: 1300 + Math.cos(a) * 860, y: 1300 + Math.sin(a) * 860,
+          r: 17, angle: Math.random() * Math.PI * 2,
+          hp: 100, maxHp: 100,
+          wKey: i % 4 === 0 ? 'ak47' : i % 4 === 1 ? 'shotgun' : 'pistol',
+          cooldown: 0.4 + Math.random() * 0.6,
+          strafe: i % 2 === 0 ? 1 : -1, strafeTimer: 1.5, flash: 0, walkPhase: Math.random() * 4,
+        };
+      });
+
+      state = {
+        buildings, crates, loot, player, bots,
+        bullets: [], particles: [],
+        zone: { x: MAP_SIZE / 2, y: MAP_SIZE / 2, r: 1260, minR: 180, timer: 20, shrinking: false },
+        cam: { x: player.x, y: player.y, shake: 0 },
+        bagOpen: false, gameOver: false, victory: false,
+      };
+      document.getElementById('endModal').classList.remove('open');
+      document.getElementById('bagModal').classList.remove('open');
+    }
+
+    function getWalls(b) {
+      const t = 14, d = b.door, walls = [];
+      const topDoor = Math.abs(d.y - b.y) < 10;
+      const botDoor = Math.abs(d.y - (b.y + b.h)) < 10;
+      if (topDoor && d.open) {
+        walls.push({ x: b.x, y: b.y, w: d.x - b.x, h: t });
+        walls.push({ x: d.x + d.w, y: b.y, w: b.x + b.w - (d.x + d.w), h: t });
+      } else walls.push({ x: b.x, y: b.y, w: b.w, h: t });
+
+      if (botDoor && d.open) {
+        walls.push({ x: b.x, y: b.y + b.h - t, w: d.x - b.x, h: t });
+        walls.push({ x: d.x + d.w, y: b.y + b.h - t, w: b.x + b.w - (d.x + d.w), h: t });
+      } else walls.push({ x: b.x, y: b.y + b.h - t, w: b.w, h: t });
+
+      walls.push({ x: b.x, y: b.y, w: t, h: b.h });
+      walls.push({ x: b.x + b.w - t, y: b.y, w: t, h: b.h });
+      return walls;
+    }
+
+    function circleRect(cx, cy, r, rx, ry, rw, rh) {
+      const nx = clamp(cx, rx, rx + rw), ny = clamp(cy, ry, ry + rh);
+      const dx = cx - nx, dy = cy - ny;
+      return dx * dx + dy * dy < r * r;
+    }
+
+    function resolveCollisions(ent) {
+      ent.x = clamp(ent.x, ent.r, MAP_SIZE - ent.r);
+      ent.y = clamp(ent.y, ent.r, MAP_SIZE - ent.r);
+      for (const b of state.buildings) {
+        for (const w of getWalls(b)) {
+          if (circleRect(ent.x, ent.y, ent.r, w.x, w.y, w.w, w.h)) {
+            const nx = clamp(ent.x, w.x, w.x + w.w), ny = clamp(ent.y, w.y, w.y + w.h);
+            const dx = ent.x - nx, dy = ent.y - ny, d = Math.hypot(dx, dy) || 0.001;
+            ent.x += (dx / d) * (ent.r - d);
+            ent.y += (dy / d) * (ent.r - d);
+          }
+        }
+      }
+      for (const c of state.crates) {
+        if (circleRect(ent.x, ent.y, ent.r, c.x - 18, c.y - 18, 36, 36)) {
+          const dx = ent.x - c.x, dy = ent.y - c.y, d = Math.hypot(dx, dy) || 0.001;
+          ent.x += (dx / d) * 3; ent.y += (dy / d) * 3;
+        }
+      }
+    }
+
+    function bagUsed() {
+      return state.player.bag.reduce((sum, it) => sum + it.count, 0);
+    }
+
+    function addBagItem(type, label, extra = {}) {
+      if (bagUsed() >= state.player.bagCap) return false;
+      const existing = state.player.bag.find((i) => i.type === type && i.label === label);
+      if (existing) existing.count += 1;
+      else state.player.bag.push({ type, label, count: 1, ...extra });
+      return true;
+    }
+
+    function renderBag() {
+      const list = document.getElementById('bagList');
+      document.getElementById('bagTitle').textContent = `Lv.${state.player.bagLevel} Bag (${bagUsed()}/${state.player.bagCap})`;
+      list.innerHTML = '';
+      if (state.player.bag.length === 0) {
+        list.innerHTML = '<div style="color:#94a3b8;font-size:13px;">Backpack is empty.</div>';
+        return;
+      }
+      state.player.bag.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'bag-item';
+        row.innerHTML = `<span>${item.label} ×${item.count}</span>`;
+        const acts = document.createElement('div');
+        acts.className = 'bag-actions';
+        const useBtn = document.createElement('button');
+        useBtn.className = 'mini-btn use';
+        useBtn.textContent = item.type === 'weapon' ? 'Equip' : 'Use';
+        useBtn.onclick = () => {
+          if (item.type === 'medkit' && state.player.hp < state.player.maxHp) {
+            state.player.hp = Math.min(state.player.maxHp, state.player.hp + 45);
+            item.count -= 1;
+          } else if (item.type === 'ammo') {
+            state.player.reserveAmmo += 30;
+            item.count -= 1;
+          } else if (item.type === 'weapon') {
+            state.player.slots[1] = item.weaponKey;
+            state.player.activeSlot = 1;
+            item.count -= 1;
+          }
+          if (item.count <= 0) state.player.bag.splice(idx, 1);
+          audio.pickup();
+          renderBag();
+        };
+        const dropBtn = document.createElement('button');
+        dropBtn.className = 'mini-btn drop';
+        dropBtn.textContent = 'Drop';
+        dropBtn.onclick = () => {
+          state.loot.push({ type: item.type, weaponKey: item.weaponKey, label: item.label, x: state.player.x + 28, y: state.player.y });
+          item.count -= 1;
+          if (item.count <= 0) state.player.bag.splice(idx, 1);
+          renderBag();
+        };
+        acts.append(useBtn, dropBtn);
+        row.appendChild(acts);
+        list.appendChild(row);
+      });
+    }
+
+    function toggleBag() {
+      state.bagOpen = !state.bagOpen;
+      document.getElementById('bagModal').classList.toggle('open', state.bagOpen);
+      if (state.bagOpen) renderBag();
+    }
+
+    function interact() {
+      const p = state.player;
+      for (const b of state.buildings) {
+        if (dist(p.x, p.y, b.door.x + b.door.w / 2, b.door.y) < 76) {
+          b.door.open = !b.door.open;
+          audio.door();
+          return;
+        }
+      }
+      for (let i = 0; i < state.loot.length; i++) {
+        const it = state.loot[i];
+        if (dist(p.x, p.y, it.x, it.y) < 58) {
+          if (it.type === 'armor') { p.armor = 100; state.loot.splice(i, 1); audio.pickup(); return; }
+          if (it.type === 'bag') {
+            if (it.level > p.bagLevel) {
+              p.bagLevel = it.level;
+              p.bagCap = it.level === 2 ? 16 : 20;
+              state.loot.splice(i, 1); audio.pickup();
+            }
+            return;
+          }
+          if (it.type === 'weapon') {
+            if (!p.slots[1]) { p.slots[1] = it.weaponKey; p.activeSlot = 1; state.loot.splice(i, 1); audio.pickup(); return; }
+            if (addBagItem('weapon', it.label, { weaponKey: it.weaponKey })) { state.loot.splice(i, 1); audio.pickup(); }
+            return;
+          }
+          if (addBagItem(it.type, it.label)) { state.loot.splice(i, 1); audio.pickup(); }
+          return;
+        }
+      }
+    }
+
+    function startReload() {
+      const p = state.player;
+      const wKey = p.slots[p.activeSlot];
+      if (!wKey || p.reloading > 0) return;
+      const w = WEAPONS[wKey];
+      if (p.mags[wKey] >= w.mag) return;
+      if (wKey !== 'pistol' && p.reserveAmmo <= 0) return;
+      p.reloading = w.reload;
+      audio.reload();
+    }
+
+    function fire(shooter, wKey, isPlayer) {
+      const w = WEAPONS[wKey];
+      if (!w) return;
+      if (isPlayer) {
+        if (shooter.reloading > 0) return;
+        if (shooter.mags[wKey] <= 0) { startReload(); return; }
+        shooter.mags[wKey] -= 1;
+        state.cam.shake = Math.min(14, state.cam.shake + w.shake);
+      }
+      shooter.cooldown = w.rate;
+      shooter.flash = 0.06;
+      const d = dist(shooter.x, shooter.y, state.player.x, state.player.y);
+      audio.shoot(wKey, isPlayer ? 1 : Math.max(0.06, 1 - d / 950));
+      for (let i = 0; i < w.pellets; i++) {
+        const a = shooter.angle + (Math.random() - 0.5) * w.spread;
+        const bx = shooter.x + Math.cos(a) * 24, by = shooter.y + Math.sin(a) * 24;
+        state.bullets.push({
+          x: bx, y: by, px: bx, py: by,
+          vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed,
+          dmg: w.dmg, left: w.range, color: w.color, isPlayer,
+        });
+      }
+    }
+
+    const keys = {}, mouse = { x: 0, y: 0, down: false };
+    window.addEventListener('resize', () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; });
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (k === 'f') interact();
+      if (k === 'r') startReload();
+      if (k === 'h') {
+        const idx = state.player.bag.findIndex((i) => i.type === 'medkit');
+        if (idx >= 0 && state.player.hp < state.player.maxHp) {
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + 45);
+          state.player.bag[idx].count -= 1;
+          if (state.player.bag[idx].count <= 0) state.player.bag.splice(idx, 1);
+          audio.pickup();
+        }
+      }
+      if (k === 'b' || e.key === 'Tab') { e.preventDefault(); toggleBag(); }
+      if (k === '1') { state.player.activeSlot = 0; state.player.reloading = 0; }
+      if (k === '2' && state.player.slots[1]) { state.player.activeSlot = 1; state.player.reloading = 0; }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+    canvas.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+    canvas.addEventListener('mousedown', () => { mouse.down = true; });
+    window.addEventListener('mouseup', () => { mouse.down = false; });
+
+    document.getElementById('bagBtn').onclick = toggleBag;
+    document.getElementById('closeBagBtn').onclick = toggleBag;
+    document.getElementById('muteBtn').onclick = (e) => {
+      audio.muted = !audio.muted;
+      e.target.textContent = audio.muted ? '🔇 Muted' : '🔊 Sound';
+    };
+    document.getElementById('slot0').onclick = () => { state.player.activeSlot = 0; state.player.reloading = 0; };
+    document.getElementById('slot1').onclick = () => { if (state.player.slots[1]) { state.player.activeSlot = 1; state.player.reloading = 0; } };
+    document.getElementById('restartBtn').onclick = initGame;
+
+    initGame();
+
+    let last = performance.now();
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+
+      const p = state.player;
+      const aliveBots = state.bots.filter((b) => b.hp > 0);
+      if (!state.gameOver && !state.victory && !state.bagOpen) {
+        let mx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
+        let my = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
+        const ml = Math.hypot(mx, my);
+        if (ml > 1) { mx /= ml; my /= ml; }
+        p.x += mx * 245 * dt; p.y += my * 245 * dt;
+        if (ml > 0.1) p.walkPhase += dt * 11;
+        resolveCollisions(p);
+
+        p.angle = Math.atan2(mouse.y - canvas.height / 2, mouse.x - canvas.width / 2);
+        const wKey = p.slots[p.activeSlot];
+        if (p.reloading > 0) {
+          p.reloading -= dt;
+          if (p.reloading <= 0) {
+            const w = WEAPONS[wKey];
+            if (wKey === 'pistol') p.mags.pistol = w.mag;
+            else {
+              const need = w.mag - p.mags[wKey];
+              const take = Math.min(need, p.reserveAmmo);
+              p.mags[wKey] += take; p.reserveAmmo -= take;
+            }
+          }
+        }
+        p.cooldown = Math.max(0, p.cooldown - dt);
+        p.flash = Math.max(0, p.flash - dt);
+        if (mouse.down && p.cooldown <= 0) fire(p, wKey, true);
+
+        // Safe Zone
+        if (!state.zone.shrinking) {
+          state.zone.timer -= dt;
+          if (state.zone.timer <= 0) state.zone.shrinking = true;
+        } else if (state.zone.r > state.zone.minR) {
+          state.zone.r = Math.max(state.zone.minR, state.zone.r - 18 * dt);
+        }
+        const outside = dist(p.x, p.y, state.zone.x, state.zone.y) > state.zone.r;
+        document.getElementById('stormVignette').style.display = outside ? 'block' : 'none';
+        if (outside) p.hp = Math.max(0, p.hp - 6 * dt);
+
+        // Bots AI
+        for (const bot of aliveBots) {
+          bot.cooldown = Math.max(0, bot.cooldown - dt);
+          bot.flash = Math.max(0, bot.flash - dt);
+          bot.strafeTimer -= dt;
+          if (dist(bot.x, bot.y, state.zone.x, state.zone.y) > state.zone.r) bot.hp -= 5 * dt;
+
+          const dp = dist(bot.x, bot.y, p.x, p.y);
+          let vx = 0, vy = 0;
+          if (dp < 460) {
+            const a = Math.atan2(p.y - bot.y, p.x - bot.x);
+            bot.angle = a;
+            if (bot.strafeTimer <= 0) { bot.strafe *= -1; bot.strafeTimer = 1.2 + Math.random(); }
+            const sa = a + (Math.PI / 2) * bot.strafe;
+            vx = Math.cos(sa) * 0.8 + (dp > 260 ? Math.cos(a) * 0.5 : 0);
+            vy = Math.sin(sa) * 0.8 + (dp > 260 ? Math.sin(a) * 0.5 : 0);
+            if (bot.cooldown <= 0 && dp < 420) { fire(bot, bot.wKey, false); bot.cooldown += 0.35; }
+          } else {
+            const ca = Math.atan2(state.zone.y - bot.y, state.zone.x - bot.x);
+            bot.angle = ca; vx = Math.cos(ca); vy = Math.sin(ca);
+          }
+          bot.x += vx * 135 * dt; bot.y += vy * 135 * dt;
+          bot.walkPhase += dt * 7;
+          resolveCollisions(bot);
+        }
+
+        // Bullets
+        for (let i = state.bullets.length - 1; i >= 0; i--) {
+          const b = state.bullets[i];
+          b.px = b.x; b.py = b.y;
+          b.x += b.vx * dt; b.y += b.vy * dt;
+          b.left -= Math.hypot(b.vx * dt, b.vy * dt);
+          let hit = b.left <= 0 || b.x < 0 || b.y < 0 || b.x > MAP_SIZE || b.y > MAP_SIZE;
+
+          if (!hit) {
+            for (const bld of state.buildings) {
+              for (const w of getWalls(bld)) {
+                if (circleRect(b.x, b.y, 3, w.x, w.y, w.w, w.h)) { hit = true; break; }
+              }
+              if (hit) break;
+            }
+          }
+          if (!hit) {
+            for (let ci = state.crates.length - 1; ci >= 0; ci--) {
+              const c = state.crates[ci];
+              if (circleRect(b.x, b.y, 4, c.x - 18, c.y - 18, 36, 36)) {
+                hit = true; c.hp -= b.dmg;
+                if (c.hp <= 0) {
+                  state.crates.splice(ci, 1); audio.crateBreak();
+                  state.loot.push(c.rare
+                    ? { type: 'weapon', weaponKey: 'sniper', label: 'Sniper Rifle', x: c.x, y: c.y }
+                    : { type: 'armor', label: 'Armor Vest', x: c.x, y: c.y });
+                }
+                break;
+              }
+            }
+          }
+          if (!hit && b.isPlayer) {
+            for (const bot of aliveBots) {
+              if (dist(b.x, b.y, bot.x, bot.y) < bot.r) {
+                hit = true; bot.hp -= b.dmg;
+                if (bot.hp <= 0) {
+                  p.kills += 1;
+                  state.loot.push({ type: 'medkit', label: 'Medkit', x: bot.x, y: bot.y });
+                  state.loot.push({ type: 'ammo', label: 'Ammo Box', x: bot.x + 18, y: bot.y });
+                }
+                break;
+              }
+            }
+          } else if (!hit && !b.isPlayer && dist(b.x, b.y, p.x, p.y) < p.r) {
+            hit = true;
+            let dmg = b.dmg;
+            if (p.armor > 0) {
+              const absorb = dmg * 0.6;
+              p.armor = Math.max(0, p.armor - absorb);
+              dmg *= 0.4;
+            }
+            p.hp = Math.max(0, p.hp - dmg);
+            state.cam.shake = Math.min(14, state.cam.shake + 5);
+          }
+          if (hit) state.bullets.splice(i, 1);
+        }
+
+        if (p.hp <= 0) {
+          state.gameOver = true;
+          document.getElementById('endTitle').textContent = '💀 Eliminated';
+          document.getElementById('endStats').textContent = `Kills: ${p.kills}`;
+          document.getElementById('endModal').classList.add('open');
+        } else if (aliveBots.length === 0) {
+          state.victory = true;
+          document.getElementById('endTitle').textContent = '🏆 Victory Royale!';
+          document.getElementById('endStats').textContent = `Kills: ${p.kills}`;
+          document.getElementById('endModal').classList.add('open');
+        }
+      }
+
+      // Camera
+      state.cam.x += (p.x - state.cam.x) * (1 - Math.exp(-10 * dt));
+      state.cam.y += (p.y - state.cam.y) * (1 - Math.exp(-10 * dt));
+      state.cam.shake = Math.max(0, state.cam.shake - 28 * dt);
+      const sx = (Math.random() - 0.5) * state.cam.shake;
+      const sy = (Math.random() - 0.5) * state.cam.shake;
+
+      // Render
+      ctx.fillStyle = '#1b3a24';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(canvas.width / 2 - state.cam.x + sx, canvas.height / 2 - state.cam.y + sy);
+
+      // Grass grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      for (let gx = 0; gx <= MAP_SIZE; gx += 80) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, MAP_SIZE); ctx.stroke(); }
+      for (let gy = 0; gy <= MAP_SIZE; gy += 80) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(MAP_SIZE, gy); ctx.stroke(); }
+
+      // Buildings (Roof hides automatically when player walks inside!)
+      for (const b of state.buildings) {
+        ctx.fillStyle = b.floor; ctx.fillRect(b.x, b.y, b.w, b.h);
+        for (const w of getWalls(b)) { ctx.fillStyle = '#334155'; ctx.fillRect(w.x, w.y, w.w, w.h); }
+        ctx.fillStyle = b.door.open ? 'rgba(56,189,248,0.3)' : '#b45309';
+        ctx.fillRect(b.door.x, b.door.y - 6, b.door.w, 12);
+      }
+
+      // Crates & Loot
+      for (const c of state.crates) {
+        ctx.fillStyle = c.rare ? '#b45309' : '#92400e';
+        ctx.fillRect(c.x - 18, c.y - 18, 36, 36);
+        ctx.strokeStyle = c.rare ? '#fbbf24' : '#d97706'; ctx.lineWidth = 3;
+        ctx.strokeRect(c.x - 18, c.y - 18, 36, 36);
+      }
+      for (const it of state.loot) {
+        ctx.fillStyle = it.type === 'weapon' ? '#38bdf8' : it.type === 'armor' ? '#a855f7' : it.type === 'bag' ? '#f59e0b' : '#4ade80';
+        ctx.beginPath(); ctx.arc(it.x, it.y, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = '700 11px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(it.label, it.x, it.y - 14);
+      }
+      ctx.textAlign = 'left';
+
+      // Characters
+      const drawChar = (ch, col, wk) => {
+        ctx.save(); ctx.translate(ch.x, ch.y); ctx.rotate(ch.angle);
+        const lo = Math.sin(ch.walkPhase) * 6;
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(-10 + lo, -13, 8, 6); ctx.fillRect(-10 - lo, 7, 8, 6);
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, ch.r - 2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = WEAPONS[wk]?.color || '#cbd5e1'; ctx.fillRect(8, -3, 18, 6);
+        if (ch.flash > 0) { ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(30, 0, 8, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+      };
+      for (const bot of aliveBots) drawChar(bot, '#e11d48', bot.wKey);
+      if (p.hp > 0) drawChar(p, '#22c55e', p.slots[p.activeSlot]);
+
+      // Bullets
+      for (const b of state.bullets) {
+        ctx.strokeStyle = b.color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(b.px, b.py); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+
+      // Building Roofs (hide when player is inside)
+      for (const b of state.buildings) {
+        const inside = p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h;
+        if (!inside) {
+          ctx.fillStyle = b.roof; ctx.fillRect(b.x, b.y, b.w, b.h);
+          ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '800 18px sans-serif';
+          ctx.fillText(b.name, b.x + 18, b.y + 34);
+        }
+      }
+
+      // Safe Zone Ring
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4; ctx.setLineDash([14, 10]);
+      ctx.beginPath(); ctx.arc(state.zone.x, state.zone.y, state.zone.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Mini-Map
+      const ms = minimap.width, sc = ms / MAP_SIZE;
+      mctx.fillStyle = '#090f1e'; mctx.fillRect(0, 0, ms, ms);
+      mctx.fillStyle = '#475569';
+      for (const b of state.buildings) mctx.fillRect(b.x * sc, b.y * sc, b.w * sc, b.h * sc);
+      mctx.strokeStyle = '#38bdf8'; mctx.lineWidth = 1.5;
+      mctx.beginPath(); mctx.arc(state.zone.x * sc, state.zone.y * sc, state.zone.r * sc, 0, Math.PI * 2); mctx.stroke();
+      mctx.fillStyle = '#4ade80'; mctx.beginPath(); mctx.arc(p.x * sc, p.y * sc, 3.5, 0, Math.PI * 2); mctx.fill();
+
+      // HUD Sync
+      document.getElementById('hpText').textContent = `HP ${Math.ceil(p.hp)}`;
+      document.getElementById('hpFill').style.width = `${p.hp}%`;
+      document.getElementById('armorText').textContent = `Armor ${Math.ceil(p.armor)}`;
+      document.getElementById('armorFill').style.width = `${p.armor}%`;
+      document.getElementById('alivePill').textContent = `Alive: ${aliveBots.length + 1}`;
+      document.getElementById('killsPill').textContent = `Kills: ${p.kills}`;
+      document.getElementById('zonePill').textContent =
+        dist(p.x, p.y, state.zone.x, state.zone.y) > state.zone.r
+          ? '⚠ OUTSIDE SAFE ZONE'
+          : `Safe Zone: ${Math.max(0, Math.ceil(state.zone.timer))}s`;
+      document.getElementById('zonePill').classList.toggle('danger', dist(p.x, p.y, state.zone.x, state.zone.y) > state.zone.r);
+
+      const curW = p.slots[p.activeSlot];
+      document.getElementById('slot0').textContent = `[1] Pistol`;
+      document.getElementById('slot1').textContent = `[2] ${p.slots[1] ? WEAPONS[p.slots[1]].name : 'Empty'}`;
+      document.getElementById('slot0').classList.toggle('active', p.activeSlot === 0);
+      document.getElementById('slot1').classList.toggle('active', p.activeSlot === 1);
+      document.getElementById('ammoText').textContent = p.reloading > 0
+        ? 'Reloading...'
+        : `${p.mags[curW]} / ${curW === 'pistol' ? '∞' : p.reserveAmmo}`;
+
+      // Prompt
+      let promptTxt = '';
+      for (const b of state.buildings) {
+        if (dist(p.x, p.y, b.door.x + b.door.w / 2, b.door.y) < 76) {
+          promptTxt = `[F] ${b.door.open ? 'Close' : 'Open'} ${b.name} Door`; break;
+        }
+      }
+      if (!promptTxt) {
+        for (const it of state.loot) {
+          if (dist(p.x, p.y, it.x, it.y) < 58) { promptTxt = `[F] Pick up ${it.label}`; break; }
+        }
+      }
+      const promptEl = document.getElementById('prompt');
+      promptEl.style.display = promptTxt ? 'block' : 'none';
+      promptEl.textContent = promptTxt;
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

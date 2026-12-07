@@ -1,0 +1,252 @@
+.shooter-page {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: #0b1912;
+  color: #f8fafc;
+  font-family: 'Inter', system-ui, sans-serif;
+  user-select: none;
+}
+
+.shooter-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.shooter-storm-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: inset 0 0 90px rgba(239, 68, 68, 0.55);
+  animation: stormPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes stormPulse {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.shooter-minimap-wrap {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shooter-minimap {
+  border-radius: 12px;
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.shooter-zone-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(9, 15, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  text-align: center;
+}
+
+.shooter-top-right {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shooter-stat-pill {
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(9, 15, 30, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shooter-btn {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(9, 15, 30, 0.84);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.shooter-btn.primary {
+  background: linear-gradient(135deg, #a3e635 0%, #38bdf8 100%);
+  color: #07111e;
+  border: none;
+}
+
+.shooter-prompt {
+  position: fixed;
+  bottom: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(9, 15, 30, 0.9);
+  border: 1px solid #38bdf8;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.shooter-bottom-hud {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 18px;
+  background: rgba(9, 15, 30, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  max-width: calc(100vw - 24px);
+  flex-wrap: wrap;
+}
+
+.shooter-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 210px;
+}
+
+.shooter-hp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.shooter-bar-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.shooter-bar-fill.hp {
+  height: 100%;
+  background: linear-gradient(90deg, #ef4444, #4ade80);
+}
+
+.shooter-meta-row {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.shooter-quick-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.shooter-act {
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.shooter-mobile-sticks {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .shooter-mobile-sticks {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: 96px;
+    z-index: 11;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+
+  .stick-pad {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    border: 2px solid rgba(56, 189, 248, 0.5);
+    background: rgba(9, 15, 30, 0.6);
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 800;
+    color: #bae6fd;
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  .stick-pad.aim {
+    border-color: rgba(244, 63, 94, 0.55);
+    color: #fecdd3;
+  }
+}
+
+.shooter-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 12, 24, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.shooter-modal-card {
+  padding: 26px;
+  border-radius: 20px;
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  text-align: center;
+  min-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shooter-modal-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}

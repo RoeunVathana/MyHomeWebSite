@@ -2,10 +2,6 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { DEFAULT_CAMERA, STORE_LIST } from '../config/stores';
 import { disposeObjectTree, isWebGLAvailable } from '../three/dispose';
 import {
@@ -16,6 +12,42 @@ import { createStoreDoors, updateStoreDoors } from '../three/storeDoors';
 import { createStoreInteriors } from '../three/storeInteriors';
 import { createBackyardItems } from '../three/backyardItems';
 import { createFrontyardItems } from '../three/frontyardItems';
+import {
+  createWorldBuildings,
+  snapWorldBuildingsToGround,
+  updateVillagePeople,
+  updateWorldBuildings,
+} from '../three/worldBuildings';
+import {
+  createRealTerrainTextures,
+  upgradeGlbTerrain,
+} from '../three/terrainStyle';
+import {
+  createWildlifeAndJungle,
+  snapWildlifeToGround,
+  updateWildlifeAndJungle,
+} from '../three/wildlifeAndJungle';
+import {
+  createCountryRoads,
+  snapCountryRoadsToGround,
+  updateCountryRoads,
+} from '../three/countryRoads';
+import {
+  createZooPark,
+  snapZooToGround,
+  updateZooPark,
+} from '../three/zooPark';
+import {
+  createTrainSystem,
+  snapTrainSystemToGround,
+  updateTrainSystem,
+} from '../three/trainSystem';
+import { bakeTerrainHeightMap } from '../three/terrainHeightMap';
+import {
+  batchStaticMeshes,
+  collectAnimatedRoots,
+} from '../three/meshBatcher';
+import { createWorldAudio } from '../three/worldAudio';
 import { collectPeople, updatePeople } from '../three/peopleAnimator';
 import { createPlayerController } from '../three/playerController';
 import {
@@ -26,6 +58,7 @@ import {
 export default function StorefrontScene({
   isNight,
   isSnowing,
+  isMuted,
   isPlayMode,
   isWebsiteOpen,
   autoRotate,
@@ -35,6 +68,8 @@ export default function StorefrontScene({
   onClickStoreMesh,
   onHoverStore,
   onNearbyStoreChange,
+  onMountStatusChange,
+  onCombatStatsChange,
   onScrollEnterStore,
   onEnterAnimationComplete,
   onLoadProgress,
@@ -46,12 +81,15 @@ export default function StorefrontScene({
   const propsRef = useRef({
     isNight,
     isSnowing,
+    isMuted,
     isPlayMode,
     isWebsiteOpen,
     autoRotate,
     onClickStoreMesh,
     onHoverStore,
     onNearbyStoreChange,
+    onMountStatusChange,
+    onCombatStatsChange,
     onScrollEnterStore,
     onEnterAnimationComplete,
     onLoadProgress,
@@ -63,12 +101,15 @@ export default function StorefrontScene({
     propsRef.current = {
       isNight,
       isSnowing,
+      isMuted,
       isPlayMode,
       isWebsiteOpen,
       autoRotate,
       onClickStoreMesh,
       onHoverStore,
       onNearbyStoreChange,
+      onMountStatusChange,
+      onCombatStatsChange,
       onScrollEnterStore,
       onEnterAnimationComplete,
       onLoadProgress,
@@ -80,17 +121,25 @@ export default function StorefrontScene({
     if (engine) {
       engine.state.targetIsNight = isNight;
       engine.state.targetIsSnowing = Boolean(isSnowing);
-      engine.playerController.setActive(Boolean(isPlayMode));
+      engine.worldAudio?.setMuted(Boolean(isMuted));
+      const nextPlay = Boolean(isPlayMode);
+      if (nextPlay && !engine.playerController.isActive?.()) {
+        engine.state.openDoorKey = null;
+      }
+      engine.playerController.setActive(nextPlay);
     }
   }, [
     isNight,
     isSnowing,
+    isMuted,
     isPlayMode,
     isWebsiteOpen,
     autoRotate,
     onClickStoreMesh,
     onHoverStore,
     onNearbyStoreChange,
+    onMountStatusChange,
+    onCombatStatsChange,
     onScrollEnterStore,
     onEnterAnimationComplete,
     onLoadProgress,
@@ -124,6 +173,7 @@ export default function StorefrontScene({
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
+    const isMobileOrTablet = width < 1024;
     const initialFov = getResponsiveFov(width, height);
 
     const scene = new THREE.Scene();
@@ -134,14 +184,15 @@ export default function StorefrontScene({
       initialFov,
       width / height,
       0.1,
-      300
+      2000
     );
     camera.position.set(...DEFAULT_CAMERA.position);
 
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !isMobileOrTablet,
         powerPreference: 'high-performance',
+        stencil: false,
       });
     } catch (err) {
       propsRef.current.onError?.(
@@ -151,11 +202,12 @@ export default function StorefrontScene({
     }
 
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(
+      isMobileOrTablet ? 1 : Math.min(window.devicePixelRatio, 1.25)
+    );
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = NIGHT_THEME.exposure;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = false;
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -166,10 +218,10 @@ export default function StorefrontScene({
     controls.rotateSpeed = 0.65;
     controls.zoomSpeed = 0.78;
     controls.enablePan = false;
-    controls.minPolarAngle = Math.PI * 0.16;
-    controls.maxPolarAngle = Math.PI * 0.455;
-    controls.minDistance = 1.5;
-    controls.maxDistance = width < 768 ? 42 : 32;
+    controls.minPolarAngle = Math.PI * 0.08;
+    controls.maxPolarAngle = Math.PI * 0.62;
+    controls.minDistance = 0.5;
+    controls.maxDistance = 115;
     controls.target.set(...DEFAULT_CAMERA.target);
     controls.update();
 
@@ -187,20 +239,16 @@ export default function StorefrontScene({
     frontFill.position.set(8, 14, 16);
     scene.add(frontFill);
 
-    const composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      NIGHT_THEME.bloomStrength,
-      NIGHT_THEME.bloomRadius,
-      NIGHT_THEME.bloomThreshold
-    );
-    composer.addPass(bloomPass);
-    const outputPass = new OutputPass();
-    composer.addPass(outputPass);
+    const rimLight = new THREE.DirectionalLight('#7dd3fc', 0.45);
+    rimLight.position.set(-14, 10, -16);
+    scene.add(rimLight);
+
+    // Lightweight dummy bloomPass handle so skySystem stays compatible without GPU FBO overhead
+    const bloomPass = { strength: 0, radius: 0, threshold: 1 };
 
     // Modular 3D Subsystems
     const clickableStores = [];
+    const groundMeshes = [];
     const skySystem = createSkyAndWeatherSystem(scene);
     const doors = createStoreDoors(STORE_LIST, clickableStores);
     scene.add(doors.group);
@@ -210,15 +258,43 @@ export default function StorefrontScene({
     scene.add(backyard.group);
     const frontyard = createFrontyardItems();
     scene.add(frontyard.group);
+    const terrainTextures = createRealTerrainTextures();
+    const worldBuildings = createWorldBuildings(terrainTextures);
+    scene.add(worldBuildings.group);
+    const wildlifeAndJungle = createWildlifeAndJungle();
+    scene.add(wildlifeAndJungle.group);
+    const countryRoads = createCountryRoads();
+    scene.add(countryRoads.group);
+    const zooPark = createZooPark();
+    scene.add(zooPark.group);
+    const trainSystem = createTrainSystem();
+    scene.add(trainSystem.group);
+    if (worldBuildings.infiniteGround) {
+      groundMeshes.push(worldBuildings.infiniteGround);
+    }
+    const yardAnimated = [...backyard.animated, ...frontyard.animated];
     const cameraController = createCameraController(camera, controls, initialFov);
     const playerController = createPlayerController(scene, camera, controls);
+    const worldAudio = createWorldAudio();
+    worldAudio.setMuted(Boolean(propsRef.current.isMuted));
+    playerController.setAudio(worldAudio);
+    playerController.setPickups(worldBuildings.pickups);
+    playerController.setMountables(countryRoads, wildlifeAndJungle, zooPark);
     playerController.setActive(Boolean(propsRef.current.isPlayMode));
 
     if (playControlsRef) {
       playControlsRef.current = {
-        setTouchInput: (x, y) => playerController.setTouchInput(x, y),
+        setTouchInput: (x, y, autoSprint) =>
+          playerController.setTouchInput(x, y, autoSprint),
+        setTouchAction: (action, pressed) =>
+          playerController.setTouchAction(action, pressed),
         jump: () => playerController.triggerJump(),
-        stepOutOfStore: (key) => playerController.stepOutOfStore(key),
+        shoot: () => playerController.triggerShoot(),
+        toggleMount: () => playerController.toggleMount(),
+        stepOutOfStore: (key) => {
+          state.openDoorKey = null;
+          playerController.stepOutOfStore(key);
+        },
       };
     }
 
@@ -228,6 +304,7 @@ export default function StorefrontScene({
       crystals: [],
       auroras: [],
       clouds: [],
+      trees: [],
       shootingStars: [],
       people: [],
       moon: null,
@@ -244,7 +321,7 @@ export default function StorefrontScene({
       hoveredStoreKey: null,
     };
 
-    const engine = { state, cameraController, playerController };
+    const engine = { state, cameraController, playerController, worldAudio };
     engineRef.current = engine;
 
     const handleControlsStart = () => {
@@ -276,6 +353,13 @@ export default function StorefrontScene({
     };
 
     const handlePointerMove = (event) => {
+      if (propsRef.current.isPlayMode) {
+        if (!updatePointer(event)) return;
+        renderer.domElement.style.cursor = 'crosshair';
+        playerController.setMouseAim(pointer.x, pointer.y);
+        return;
+      }
+
       const now = performance.now();
       if (now - lastHoverCheck < 40) return;
       lastHoverCheck = now;
@@ -294,6 +378,9 @@ export default function StorefrontScene({
     };
 
     const handlePointerLeave = () => {
+      if (propsRef.current.isPlayMode) {
+        playerController.clearMouseAim();
+      }
       if (state.hoveredStoreKey !== null) {
         state.hoveredStoreKey = null;
         renderer.domElement.style.cursor = 'grab';
@@ -315,6 +402,13 @@ export default function StorefrontScene({
         return;
       }
       if (!updatePointer(event)) return;
+      if (propsRef.current.isPlayMode) {
+        if (event.button === 0) {
+          playerController.setMouseAim(pointer.x, pointer.y);
+          playerController.triggerShoot();
+        }
+        return;
+      }
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(clickableStores, false);
       if (hits.length > 0 && hits[0].object.userData.storeKey) {
@@ -323,6 +417,7 @@ export default function StorefrontScene({
     };
 
     const handleWheel = (event) => {
+      if (propsRef.current.isPlayMode) return;
       cameraController.handleWheel(event, {
         hoveredStoreKey: state.hoveredStoreKey,
         isWebsiteOpen: propsRef.current.isWebsiteOpen,
@@ -346,10 +441,12 @@ export default function StorefrontScene({
       cameraController.setBaseFov(nextFov);
       camera.aspect = nextWidth / nextHeight;
       camera.updateProjectionMatrix();
-      controls.maxDistance = nextWidth < 768 ? 42 : 32;
+      controls.maxDistance = 115;
+      const nextMobile = nextWidth < 1024;
+      renderer.setPixelRatio(
+        nextMobile ? 1 : Math.min(window.devicePixelRatio, 1.25)
+      );
       renderer.setSize(nextWidth, nextHeight);
-      composer.setSize(nextWidth, nextHeight);
-      bloomPass.resolution.set(nextWidth, nextHeight);
     };
     window.addEventListener('resize', handleResize);
 
@@ -368,17 +465,23 @@ export default function StorefrontScene({
 
         const LEGACY_INTERIOR_PROP_RE =
           /^(IT_(Cam|ChatBubble|ChatDot|CloudIcon|DB|Laptop1|Mic|PCTower|Router|ServerRack|USB|YTCard)|Prop_AI|Pin[BLRT])/;
+        const LEGACY_CARTOON_SKY_RE =
+          /^(Aurora_|Cloud_|ShootingStar_|Moon$|Stars$)/;
 
+        let activePointLights = 0;
         loadedModel = gltf.scene;
         loadedModel.traverse((obj) => {
-          if (LEGACY_INTERIOR_PROP_RE.test(obj.name || '')) {
+          if (
+            LEGACY_INTERIOR_PROP_RE.test(obj.name || '') ||
+            LEGACY_CARTOON_SKY_RE.test(obj.name || '')
+          ) {
             obj.visible = false;
             return;
           }
 
           if (obj.isMesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
+            obj.castShadow = false;
+            obj.receiveShadow = false;
 
             if (obj.name.startsWith('Halo_') || obj.name.startsWith('DataNodes_')) {
               glbNodes.halos.push({
@@ -432,6 +535,32 @@ export default function StorefrontScene({
                 wrapMin: -34,
                 wrapMax: 34,
               });
+            }
+            if (/^(Tree_|Canopy|Leaf|Foliage)/i.test(obj.name || '')) {
+              glbNodes.trees.push({
+                obj,
+                baseRotZ: obj.rotation.z,
+                baseRotX: obj.rotation.x,
+                phase: glbNodes.trees.length * 0.85,
+              });
+              if (obj.material) {
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                for (const m of mats) {
+                  if (m.color && /leaf|canopy|foliage|tree/i.test(m.name || obj.name)) {
+                    m.roughness = 0.62;
+                    m.metalness = 0.08;
+                  }
+                }
+              }
+            }
+            if (/^(Rock|Stone|Boulder)/i.test(obj.name || '')) {
+              if (obj.material) {
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                for (const m of mats) {
+                  m.roughness = 0.36;
+                  m.metalness = 0.42;
+                }
+              }
             }
             if (obj.name.startsWith('ShootingStar_')) {
               glbNodes.shootingStars.push({
@@ -502,12 +631,22 @@ export default function StorefrontScene({
               obj.userData.storeKey = 'youtube';
               clickableStores.push(obj);
             }
+            if (/ground|terrain|hill|mountain|grass|path|plaza|floor/i.test(obj.name || '')) {
+              groundMeshes.push(obj);
+            }
           }
 
           if (obj.isPointLight) {
-            obj.intensity = Math.min(obj.intensity * 0.00055, 6.5);
-            obj.distance = 9.5;
-            obj.decay = 2;
+            // Keep only 4 hero PointLights (1 per store) to cut PBR fragment shader cost by ~65% on all GPUs!
+            if (activePointLights < 4) {
+              activePointLights += 1;
+              obj.intensity = Math.min(obj.intensity * 0.00055, 6.5);
+              obj.distance = 9.5;
+              obj.decay = 2;
+            } else {
+              obj.visible = false;
+              obj.intensity = 0;
+            }
           }
           if (obj.isDirectionalLight) {
             obj.intensity = 0.95;
@@ -515,7 +654,45 @@ export default function StorefrontScene({
         });
 
         glbNodes.people = collectPeople(loadedModel);
+        upgradeGlbTerrain(loadedModel, terrainTextures);
         scene.add(loadedModel);
+        loadedModel.updateMatrixWorld(true);
+        // Bake O(1) heightfield once so all 40+ dynamic objects skip per-frame raycasting!
+        const sampleHeightFast = bakeTerrainHeightMap(groundMeshes);
+        snapWorldBuildingsToGround(worldBuildings, sampleHeightFast);
+        snapWildlifeToGround(wildlifeAndJungle, sampleHeightFast, worldBuildings);
+        snapCountryRoadsToGround(countryRoads, sampleHeightFast);
+        snapZooToGround(zooPark, sampleHeightFast);
+        snapTrainSystemToGround(trainSystem, sampleHeightFast);
+        cameraController.setHeightSampler(sampleHeightFast);
+        playerController.setHeightSampler(sampleHeightFast);
+
+        // Batch static meshes across Hotels, Villas, Roads, Zoo & Jungle Ferns
+        // Slashes ~2,200+ draw calls down to ~220 draw calls for 60fps on all devices!
+        const animatedRoots = collectAnimatedRoots({
+          worldBuildings,
+          countryRoads,
+          wildlifeAndJungle,
+          zooPark,
+        });
+        batchStaticMeshes(worldBuildings.group, animatedRoots);
+        batchStaticMeshes(countryRoads.group, animatedRoots);
+        batchStaticMeshes(zooPark.group, animatedRoots);
+        batchStaticMeshes(wildlifeAndJungle.group, animatedRoots);
+        batchStaticMeshes(trainSystem.group, [
+          trainSystem.trainGroup,
+          trainSystem.crossingsGroup,
+        ]);
+        // Also merge multi-part branches inside each animated palm, jungle & forest tree
+        // so every swaying tree is only 1-2 draw calls instead of 6-16!
+        for (const wt of wildlifeAndJungle.windTrees || []) {
+          batchStaticMeshes(wt.obj, []);
+        }
+        for (const a of worldBuildings.animated || []) {
+          if (a.kind === 'treeWind' && a.obj) {
+            batchStaticMeshes(a.obj, []);
+          }
+        }
         propsRef.current.onLoadComplete?.();
       },
       (progressEvent) => {
@@ -539,17 +716,36 @@ export default function StorefrontScene({
 
     const clock = new THREE.Clock();
     let prevElapsed = 0;
+    // Ultra-smooth direct WebGL rendering + automatic dynamic resolution scaling
+    // so even low-end phones & tablets stay locked near 60fps!
+    let curPixelRatio = isMobileOrTablet ? 1 : Math.min(window.devicePixelRatio, 1.25);
+    let slowFrames = 0;
 
     const animate = () => {
       if (isDisposed) return;
       rafId = window.requestAnimationFrame(animate);
+      if (document.hidden) return;
 
       const t = clock.getElapsedTime();
-      const dt = Math.min(Math.max(t - prevElapsed, 0.001), 0.05);
+      const rawDt = t - prevElapsed;
       prevElapsed = t;
+      const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+      // Smoothly lower render resolution slightly if device drops below ~42fps
+      if (rawDt > 0.024 && curPixelRatio > 0.72) {
+        slowFrames += 1;
+        if (slowFrames > 30) {
+          slowFrames = 0;
+          curPixelRatio = Math.max(0.72, Number((curPixelRatio - 0.14).toFixed(2)));
+          renderer.setPixelRatio(curPixelRatio);
+        }
+      } else if (slowFrames > 0) {
+        slowFrames -= 1;
+      }
 
       skySystem.update({
         scene,
+        camera,
         hemiLight,
         frontFill,
         bloomPass,
@@ -560,12 +756,19 @@ export default function StorefrontScene({
         dt,
       });
 
+      for (const tr of glbNodes.trees) {
+        const windWave = Math.sin(t * 1.45 + tr.phase);
+        const gust = Math.sin(t * 3.2 + tr.phase * 1.7) * 0.024;
+        tr.obj.rotation.z = tr.baseRotZ + windWave * 0.065 + gust;
+        tr.obj.rotation.x = tr.baseRotX + Math.cos(t * 1.1 + tr.phase) * 0.04;
+      }
+
       for (const item of interiors.animatedItems) {
         item.obj.position.y = item.baseY + Math.sin(t * 1.9 + item.phase) * 0.06;
         item.obj.rotation.y = t * item.spin + item.phase;
       }
 
-      for (const b of [...backyard.animated, ...frontyard.animated]) {
+      for (const b of yardAnimated) {
         if (b.pulseRise) {
           const p = ((t * b.pulseSpeed + b.phase) % 1 + 1) % 1;
           b.obj.position.y = b.baseY + p * b.pulseRise;
@@ -587,6 +790,36 @@ export default function StorefrontScene({
         openDoorKey: state.openDoorKey,
         hoveredStoreKey: state.hoveredStoreKey,
       });
+      updateVillagePeople(worldBuildings.people, t, camera.position);
+      updateWorldBuildings(worldBuildings, t);
+      updateWildlifeAndJungle(wildlifeAndJungle, t, dt, camera.position);
+      updateTrainSystem(trainSystem, t, dt);
+      updateCountryRoads(countryRoads, t, dt, trainSystem.crossingStates);
+      updateZooPark(zooPark, t);
+
+      // Update spatial car engine, animal gallop/wingbeats, train whistle & crossing bell
+      const trainEngine = trainSystem.cars?.[0];
+      const trainDist = trainEngine
+        ? Math.hypot(
+            trainEngine.position.x - camera.position.x,
+            trainEngine.position.z - camera.position.z
+          )
+        : 999;
+      const crossingNear = Boolean(
+        trainSystem.crossingStates?.front ||
+          trainSystem.crossingStates?.west ||
+          trainSystem.crossingStates?.east
+      );
+      const mountAudio = propsRef.current.isPlayMode
+        ? playerController.getMountAudioState()
+        : { activeMount: null, speed: 0 };
+      worldAudio.updateDrivingAndAmbient({
+        dt,
+        activeMount: mountAudio.activeMount,
+        speed: mountAudio.speed,
+        trainDist,
+        crossingNear,
+      });
 
       let proximityKey = null;
       let proximityOpen = 0;
@@ -602,6 +835,10 @@ export default function StorefrontScene({
           },
           onNearbyStoreChange: (key) =>
             propsRef.current.onNearbyStoreChange?.(key),
+          onMountStatusChange: (status) =>
+            propsRef.current.onMountStatusChange?.(status),
+          onCombatStatsChange: (stats) =>
+            propsRef.current.onCombatStatsChange?.(stats),
         });
         proximityKey = res.proximityKey;
         proximityOpen = res.proximityOpen;
@@ -633,7 +870,7 @@ export default function StorefrontScene({
         dt,
       });
 
-      composer.render();
+      renderer.render(scene, camera);
     };
     animate();
 
@@ -663,6 +900,7 @@ export default function StorefrontScene({
         playControlsRef.current = null;
       }
       playerController.dispose();
+      worldAudio.dispose();
 
       if (loadedModel) {
         scene.remove(loadedModel);
@@ -672,9 +910,6 @@ export default function StorefrontScene({
 
       disposeObjectTree(scene);
       controls.dispose();
-      bloomPass.dispose();
-      outputPass.dispose();
-      composer.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };

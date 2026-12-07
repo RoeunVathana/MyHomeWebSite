@@ -34,7 +34,9 @@ function quadBezierPoint(p0, p1, p2, t, out) {
  */
 export function createCameraController(camera, controls, baseFov) {
   const scratchOffset = new THREE.Vector3();
-  const scratchGoal = new THREE.Vector3();
+  let heightSampler = null;
+
+  const sampleGroundY = (x, z) => (heightSampler ? heightSampler(x, z) : 0);
 
   const ctrl = {
     baseFov,
@@ -44,6 +46,10 @@ export function createCameraController(camera, controls, baseFov) {
     zoomVelocity: 0,
     scrollEnterArmed: true,
     pendingEnter: null,
+
+    setHeightSampler(fn) {
+      heightSampler = fn || null;
+    },
 
     setBaseFov(fov) {
       ctrl.baseFov = fov;
@@ -144,9 +150,9 @@ export function createCameraController(camera, controls, baseFov) {
       }
 
       // Normalize wheel delta across mouse wheels & trackpads
-      const clampedDelta = THREE.MathUtils.clamp(event.deltaY, -140, 140);
-      ctrl.zoomVelocity += clampedDelta * 0.048;
-      ctrl.zoomVelocity = THREE.MathUtils.clamp(ctrl.zoomVelocity, -24, 24);
+      const clampedDelta = THREE.MathUtils.clamp(event.deltaY, -120, 120);
+      ctrl.zoomVelocity += clampedDelta * 0.042;
+      ctrl.zoomVelocity = THREE.MathUtils.clamp(ctrl.zoomVelocity, -22, 22);
 
       if (event.deltaY < 0 && hoveredStoreKey) {
         const store = STORES[hoveredStoreKey];
@@ -200,20 +206,20 @@ export function createCameraController(camera, controls, baseFov) {
           scratchOffset.subVectors(camera.position, controls.target);
           const dist = scratchOffset.length();
           const nextDist = THREE.MathUtils.clamp(
-            dist + ctrl.zoomVelocity * dt * (0.45 + dist * 0.045),
+            dist + ctrl.zoomVelocity * dt * (0.48 + dist * 0.048),
             controls.minDistance,
             controls.maxDistance
           );
           scratchOffset.setLength(nextDist);
           camera.position.copy(controls.target).add(scratchOffset);
-          ctrl.zoomVelocity *= Math.exp(-8.2 * dt);
+          ctrl.zoomVelocity *= Math.exp(-5.8 * dt);
         } else {
           ctrl.zoomVelocity = 0;
         }
 
         // 4. Smooth Cursor-Guided Doorway Steering
         if (ctrl.wheelGoal) {
-          const steerAlpha = 1 - Math.exp(-4.8 * dt);
+          const steerAlpha = 1 - Math.exp(-6.5 * dt);
           controls.target.lerp(ctrl.wheelGoal, steerAlpha);
           if (controls.target.distanceTo(ctrl.wheelGoal) < 0.03) {
             ctrl.wheelGoal = null;
@@ -231,9 +237,22 @@ export function createCameraController(camera, controls, baseFov) {
         controls.update();
       }
 
-      // 6. Strict Ground Clamping
+      // 6. Terrain-Aware Sky-Look Ground Clearance:
+      //    Samples actual hill/terrain height under the camera so orbiting behind hills
+      //    NEVER clips inside a hill (zero floating trees or sky-void cutouts!),
+      //    while still letting you freely tilt UP to see the sky, clouds, sun & moon!
+      const camGroundY = sampleGroundY(camera.position.x, camera.position.z);
+      const minCamY = Math.max(1.65, camGroundY + 1.25);
+      if (camera.position.y < minCamY) {
+        const lift = minCamY - camera.position.y;
+        camera.position.y += lift;
+        controls.target.y += lift;
+      } else if (!ctrl.flight && controls.target.y > 3.6 && camera.position.y > minCamY) {
+        const drop = Math.min(controls.target.y - 3.6, camera.position.y - minCamY);
+        camera.position.y -= drop;
+        controls.target.y -= drop;
+      }
       if (controls.target.y < 1.2) controls.target.y = 1.2;
-      if (camera.position.y < 1.35) camera.position.y = 1.35;
 
       // 7. Scroll-Zoom Proximity Door Opening & Auto-Enter
       let proximityKey = null;
@@ -248,19 +267,20 @@ export function createCameraController(camera, controls, baseFov) {
         let bestDx = Infinity;
         for (const store of STORE_LIST) {
           const dx = Math.abs(camera.position.x - store.centerX);
-          if (dx < 2.25 && dx < bestDx) {
+          if (dx < 1.55 && dx < bestDx) {
             bestDx = dx;
             bestStore = store;
           }
         }
 
-        if (bestStore && camera.position.y < 5.5) {
+        if (bestStore && camera.position.y < 3.8) {
           const dz = camera.position.z - 1.06;
-          if (dz > -1.2 && dz < 6.4) {
+          if (dz > -0.6 && dz < 5.6) {
             proximityKey = bestStore.key;
-            proximityOpen = THREE.MathUtils.clamp((6.4 - dz) / 3.3, 0, 1);
+            proximityOpen = THREE.MathUtils.clamp((5.6 - dz) / 3.2, 0, 1);
 
-            if (dz < 3.1 && ctrl.scrollEnterArmed) {
+            // Only open website when actively scrolling inward into the home doorway
+            if (dz < 2.1 && ctrl.zoomVelocity < -0.15 && ctrl.scrollEnterArmed) {
               ctrl.scrollEnterArmed = false;
               ctrl.zoomVelocity = 0;
               onOpenDoor(bestStore.key);
@@ -286,9 +306,6 @@ export function createCameraController(camera, controls, baseFov) {
       return { proximityKey, proximityOpen };
     },
   };
-
-  // Prevent unused lint on scratchGoal if needed later
-  void scratchGoal;
 
   return ctrl;
 }

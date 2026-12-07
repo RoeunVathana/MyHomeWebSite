@@ -3,6 +3,7 @@ import StorefrontScene from './components/StorefrontScene';
 import StoreIcon from './components/StoreIcon';
 import Hub2DOverlay from './components/Hub2DOverlay';
 import WebsiteViewer from './components/WebsiteViewer';
+import MobilePlayControls from './components/MobilePlayControls';
 import { STORES, STORE_LIST } from './config/stores';
 import {
   loadSessionSettings,
@@ -25,7 +26,10 @@ export default function App() {
     initialSessionRef.current.autoRotate360
   );
   const [isPlayMode, setIsPlayMode] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const [nearbyStoreKey, setNearbyStoreKey] = useState(null);
+  const [mountStatus, setMountStatus] = useState(null);
+  const [combatStats, setCombatStats] = useState({ kills: 0, ammo: 16 });
   const [activeStoreKey, setActiveStoreKey] = useState(null);
   const [hoveredStoreKey, setHoveredStoreKey] = useState(null);
   const [enteringStoreKey, setEnteringStoreKey] = useState(null);
@@ -130,6 +134,7 @@ export default function App() {
         setOpenSiteStoreKey(null);
       } else {
         setNearbyStoreKey(null);
+        setMountStatus(null);
         commandSeqRef.current += 1;
         setCameraCommand({ type: 'reset', seq: commandSeqRef.current });
       }
@@ -166,17 +171,15 @@ export default function App() {
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
         if (openSiteStoreKey) {
-          handleResetView();
+          handleCloseWebsite();
         } else if (viewMode === '2d') {
           setViewMode('3d');
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    const logoUrl = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}logo.jpg`;
-
-  return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openSiteStoreKey, viewMode, handleResetView]);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openSiteStoreKey, viewMode, handleCloseWebsite]);
 
   const handleLoadProgress = useCallback((pct) => setLoadProgress(pct), []);
   const handleLoadComplete = useCallback(() => {
@@ -202,6 +205,7 @@ export default function App() {
       <StorefrontScene
         isNight={isNight}
         isSnowing={isSnowing}
+        isMuted={isMuted}
         isPlayMode={isPlayMode && viewMode === '3d'}
         isWebsiteOpen={Boolean(openSiteStoreKey)}
         autoRotate={
@@ -213,6 +217,8 @@ export default function App() {
         onClickStoreMesh={triggerEnterStore}
         onHoverStore={setHoveredStoreKey}
         onNearbyStoreChange={setNearbyStoreKey}
+        onMountStatusChange={setMountStatus}
+        onCombatStatsChange={setCombatStats}
         onScrollEnterStore={handleScrollEnterStore}
         onEnterAnimationComplete={handleEnterAnimationComplete}
         onLoadProgress={handleLoadProgress}
@@ -225,6 +231,11 @@ export default function App() {
         role={errorMessage ? 'alert' : 'status'}
         aria-live="polite"
       >
+        <div className="loader-bg-grid" aria-hidden="true" />
+        <div className="loader-orb orb-1" aria-hidden="true" />
+        <div className="loader-orb orb-2" aria-hidden="true" />
+        <div className="loader-orb orb-3" aria-hidden="true" />
+
         {errorMessage ? (
           <div className="status-panel">
             <div className="status-label">3D Storefront Unavailable</div>
@@ -234,15 +245,50 @@ export default function App() {
             </button>
           </div>
         ) : (
-          <div className="status-panel">
-            <img
-              src={logoUrl}
-              alt="RoeunVathana Logo"
-              className="status-logo"
-            />
-            <div className="status-label">
-              Loading 3D Storefront{loadProgress > 0 ? ` (${loadProgress}%)` : '...'}
+          <div className="status-panel loader-3d-card">
+            <div className="loader-stage-3d" aria-hidden="true">
+              <div className="loader-ring ring-a" />
+              <div className="loader-ring ring-b" />
+              <div className="loader-ring ring-c" />
+              <div className="loader-cube">
+                <span className="cube-face f-front" />
+                <span className="cube-face f-back" />
+                <span className="cube-face f-left" />
+                <span className="cube-face f-right" />
+                <span className="cube-face f-top" />
+                <span className="cube-face f-bottom" />
+              </div>
+              <img
+                src={logoUrl}
+                alt="RoeunVathana Logo"
+                className="status-logo"
+              />
             </div>
+
+            <div className="loader-brand-eyebrow">INTERACTIVE 3D &amp; 2D WORLD</div>
+            <h2 className="loader-brand-title">Home WebSite RoeunVathana</h2>
+
+            <div className="loader-2d-strip" aria-hidden="true">
+              <span className="strip-item i1">🏠</span>
+              <span className="strip-item i2">🏨</span>
+              <span className="strip-item i3">🚂</span>
+              <span className="strip-item i4">🐉</span>
+              <span className="strip-item i5">🦁</span>
+            </div>
+
+            <div className="loader-progress-meta">
+              <span className="status-label">
+                {loadProgress < 35
+                  ? 'Building 3D World & Sky...'
+                  : loadProgress < 75
+                    ? 'Loading Homes, Hotels & Zoo...'
+                    : loadProgress < 100
+                      ? 'Waking Express Train & Wildlife...'
+                      : 'Entering 3D World...'}
+              </span>
+              <span className="loader-pct">{Math.max(loadProgress, 12)}%</span>
+            </div>
+
             <div className="status-bar-track">
               <div
                 className="status-bar-fill"
@@ -364,6 +410,16 @@ export default function App() {
         <button
           type="button"
           className="theme-btn"
+          title={isMuted ? 'Unmute 3D World Sound' : 'Mute 3D World Sound'}
+          aria-label={isMuted ? 'Unmute 3D World Sound' : 'Mute 3D World Sound'}
+          onClick={() => setIsMuted((prev) => !prev)}
+        >
+          {isMuted ? '🔇' : '🔊'}
+        </button>
+
+        <button
+          type="button"
+          className="theme-btn"
           title={isNight ? 'Switch to Day Mode' : 'Switch to Night Mode'}
           aria-label={isNight ? 'Switch to Day Mode' : 'Switch to Night Mode'}
           onClick={() => setIsNight((prev) => !prev)}
@@ -435,6 +491,36 @@ export default function App() {
         />
       )}
 
+      {isPlayMode && viewMode === '3d' && !openSiteStore && mountStatus && (
+        <button
+          type="button"
+          className="floating-pill"
+          style={{
+            '--accent': mountStatus.mounted ? '#f43f5e' : '#38bdf8',
+            top: 'auto',
+            bottom: '82px',
+            height: 'auto',
+            padding: '8px 18px',
+            fontSize: '13px',
+            fontWeight: 600,
+            pointerEvents: 'auto',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            boxShadow: mountStatus.mounted
+              ? '0 8px 24px rgba(244, 63, 94, 0.32)'
+              : '0 8px 24px rgba(56, 189, 248, 0.32)',
+          }}
+          onClick={() => playControlsRef.current?.toggleMount()}
+        >
+          <span>{mountStatus.icon}</span>
+          {mountStatus.mounted
+            ? mountStatus.kind === 'dragon'
+              ? `Flying ${mountStatus.label} · Space Up / C Down · F Exit`
+              : `${mountStatus.kind === 'car' ? 'Driving' : 'Riding'} ${mountStatus.label} · F Exit`
+            : `Press F · ${mountStatus.kind === 'car' ? 'Drive' : mountStatus.kind === 'dragon' ? 'Fly' : 'Ride'} ${mountStatus.label}`}
+        </button>
+      )}
+
       {isPlayMode && viewMode === '3d' && !openSiteStore && (
         <div className="game-hud" aria-label="Character controls">
           <div className="game-hint-bar">
@@ -442,71 +528,30 @@ export default function App() {
               <kbd>W</kbd>
               <kbd>A</kbd>
               <kbd>S</kbd>
-              <kbd>D</kbd> / Arrows: Walk
+              <kbd>D</kbd> Move
             </span>
             <span>
-              <kbd>Shift</kbd> Run
+              <kbd>F</kbd> Drive Car / Ride Animal
             </span>
             <span>
-              <kbd>Space</kbd> Jump
+              <kbd>Shift</kbd> Boost
+            </span>
+            <span>
+              <kbd>Space</kbd> Jump / Fly Up
+            </span>
+            <span>
+              <kbd>Click</kbd> / <kbd>E</kbd> Shoot
+            </span>
+            <span style={{ color: '#fde047', fontWeight: 700 }}>
+              🎯 {combatStats.kills} · 🔫 {combatStats.ammo}
             </span>
           </div>
 
-          <div className="touch-pad">
-            <div className="dpad">
-              <button
-                type="button"
-                className="dpad-btn up"
-                aria-label="Walk forward"
-                onPointerDown={() => playControlsRef.current?.setTouchInput(0, 1)}
-                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
-              >
-                ▲
-              </button>
-              <button
-                type="button"
-                className="dpad-btn left"
-                aria-label="Walk left"
-                onPointerDown={() => playControlsRef.current?.setTouchInput(-1, 0)}
-                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
-              >
-                ◀
-              </button>
-              <button
-                type="button"
-                className="dpad-btn down"
-                aria-label="Walk backward"
-                onPointerDown={() => playControlsRef.current?.setTouchInput(0, -1)}
-                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
-              >
-                ▼
-              </button>
-              <button
-                type="button"
-                className="dpad-btn right"
-                aria-label="Walk right"
-                onPointerDown={() => playControlsRef.current?.setTouchInput(1, 0)}
-                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
-                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
-              >
-                ▶
-              </button>
-            </div>
-            <button
-              type="button"
-              className="jump-btn"
-              onPointerDown={() => playControlsRef.current?.jump()}
-            >
-              Jump
-            </button>
-          </div>
+          <MobilePlayControls
+            playControlsRef={playControlsRef}
+            mountStatus={mountStatus}
+            combatStats={combatStats}
+          />
         </div>
       )}
 

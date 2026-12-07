@@ -54,7 +54,7 @@ function createPlayerMesh() {
     limeMat
   );
   ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.03;
+  ring.position.y = 0.07;
   root.add(ring);
 
   const bodyGroup = new THREE.Group();
@@ -124,7 +124,21 @@ function createPlayerMesh() {
   armR.position.set(0.31, 1.02, 0);
   const armRMesh = armLMesh.clone();
   const cuffR = cuffL.clone();
-  armR.add(armRMesh, cuffR);
+  // 3D Shotgun held in right hand (visible after picking up a shotgun!)
+  const shotgun = new THREE.Group();
+  shotgun.position.set(0, -0.34, 0.28);
+  const sgBarrel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.1, 0.68),
+    jacketMat
+  );
+  const sgAccent = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.05, 0.28),
+    limeMat
+  );
+  sgAccent.position.set(0, 0.04, 0.12);
+  shotgun.add(sgBarrel, sgAccent);
+  shotgun.visible = false;
+  armR.add(armRMesh, cuffR, shotgun);
 
   // Head + Hair + Glowing Cyber Visor
   const head = new THREE.Group();
@@ -160,7 +174,7 @@ function createPlayerMesh() {
   });
 
   root.visible = false;
-  return { root, bodyGroup, legL, legR, armL, armR, head, ring };
+  return { root, bodyGroup, legL, legR, armL, armR, head, ring, shotgun };
 }
 
 /**
@@ -180,8 +194,9 @@ export function createPlayerController(scene, camera, controls) {
     right: false,
     sprint: false,
     jump: false,
+    descend: false,
   };
-  const touchInput = { x: 0, y: 0, sprint: false };
+  const touchInput = { x: 0, y: 0, sprint: false, jump: false, descend: false };
 
   const velocity = new THREE.Vector3();
   const moveDir = new THREE.Vector3();
@@ -189,15 +204,180 @@ export function createPlayerController(scene, camera, controls) {
   const camRight = new THREE.Vector3();
   const desiredCamPos = new THREE.Vector3();
   const desiredTarget = new THREE.Vector3();
+  const prevAvatarPos = new THREE.Vector3();
+  const moveDelta = new THREE.Vector3();
+  let heightSampler = null;
+  let worldPickups = [];
+  let mountables = [];
+  let shootableAnimals = [];
+  let worldAudio = null;
+
+  // 3D Shotgun bullets + Roaming AI Rival Players
+  const bullets3D = [];
+  const bulletGeom = new THREE.SphereGeometry(0.11, 8, 8);
+  const bulletMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+
+  const rivals = [
+    { x: -12, z: 8, angle: 0.4 },
+    { x: 12, z: 8, angle: -0.4 },
+    { x: -14, z: -10, angle: 1.1 },
+    { x: 14, z: -10, angle: -1.1 },
+    { x: 0, z: 16, angle: Math.PI },
+    { x: -22, z: 10.5, angle: 0.2 },
+    { x: 22, z: 10.5, angle: -0.2 },
+    { x: -25, z: -4, angle: 1.5 },
+    { x: 25, z: -4, angle: -1.5 },
+    { x: -16, z: -14, angle: 0.8 },
+    { x: 16, z: -14, angle: -0.8 },
+  ].map((cfg, idx) => {
+    const m = createPlayerMesh();
+    m.root.position.set(cfg.x, SPAWN_POS.y, cfg.z);
+    m.ring.material = new THREE.MeshBasicMaterial({ color: '#f43f5e' });
+    m.root.visible = false;
+    scene.add(m.root);
+    return {
+      mesh: m,
+      homeX: cfg.x,
+      homeZ: cfg.z,
+      hp: 100,
+      respawn: 0,
+      phase: idx * 1.7,
+    };
+  });
 
   const state = {
     active: false,
     facingYaw: Math.PI, // Facing -Z (toward the 4 homes)
+    groundY: SPAWN_POS.y,
     verticalVel: 0,
     jumpOffset: 0,
     walkCycle: 0,
     enterArmed: true,
     nearbyStoreKey: null,
+    hasShotgun: true,
+    ammo: 16,
+    kills: 0,
+    fireCooldown: 0,
+    hasMouseAim: false,
+    lockedRival: null,
+    activeMount: null,
+    nearbyMount: null,
+    mountStatusKey: '',
+    flyAltitude: 2.0,
+    dragonBreathTimer: 0,
+  };
+
+  // Mouse-aim raycaster + 3D ground reticle + overhead enemy target-lock marker
+  const aimRaycaster = new THREE.Raycaster();
+  const aimNdc = new THREE.Vector2();
+  const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
+  const aimPoint = new THREE.Vector3();
+  const rivalCenter = new THREE.Vector3();
+
+  const aimReticle = new THREE.Group();
+  aimReticle.visible = false;
+  const reticleRingMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.88,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const reticleRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.45, 0.62, 28),
+    reticleRingMat
+  );
+  reticleRing.rotation.x = -Math.PI / 2;
+  const reticleDot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.11, 14),
+    reticleRingMat
+  );
+  reticleDot.rotation.x = -Math.PI / 2;
+  aimReticle.add(reticleRing, reticleDot);
+  scene.add(aimReticle);
+
+  // Floating red target-lock diamond above locked enemy
+  const lockMarkerMat = new THREE.MeshBasicMaterial({
+    color: '#f43f5e',
+    transparent: true,
+    opacity: 0.95,
+    toneMapped: false,
+  });
+  const lockMarker = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.24, 0),
+    lockMarkerMat
+  );
+  lockMarker.visible = false;
+  scene.add(lockMarker);
+
+  // Hit-spark burst pool (flashes when pellets hit an enemy)
+  const sparks = [];
+  const sparkGeom = new THREE.SphereGeometry(0.16, 8, 6);
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: '#fde047',
+    transparent: true,
+    opacity: 0.95,
+    toneMapped: false,
+  });
+
+  const updateMouseTarget = () => {
+    if (!state.active || !state.hasMouseAim) return;
+    aimRaycaster.setFromCamera(aimNdc, camera);
+
+    // 1. Magnetic target-lock: find closest living rival OR animal near mouse ray
+    let bestTarget = null;
+    let bestDist = 1.95;
+
+    for (const rv of rivals) {
+      if (rv.hp <= 0 || !rv.mesh.root.visible) continue;
+      rivalCenter.set(
+        rv.mesh.root.position.x,
+        rv.mesh.root.position.y + 0.9,
+        rv.mesh.root.position.z
+      );
+      const dToRay = aimRaycaster.ray.distanceToPoint(rivalCenter);
+      if (dToRay < bestDist) {
+        bestDist = dToRay;
+        bestTarget = {
+          obj: rv.mesh.root,
+          lockY: 2.15,
+          hitY: 0.9,
+        };
+      }
+    }
+
+    for (const an of shootableAnimals) {
+      if (an.hp <= 0 || !an.obj.visible || an.entity.isMounted) continue;
+      rivalCenter.set(
+        an.obj.position.x,
+        an.obj.position.y + an.hitY,
+        an.obj.position.z
+      );
+      const dToRay = aimRaycaster.ray.distanceToPoint(rivalCenter);
+      if (dToRay < Math.max(bestDist, an.hitRadius * 1.15) && dToRay < bestDist) {
+        bestDist = dToRay;
+        bestTarget = an;
+      }
+    }
+
+    state.lockedRival = bestTarget;
+    if (bestTarget) {
+      aimPoint.set(
+        bestTarget.obj.position.x,
+        bestTarget.obj.position.y + bestTarget.hitY,
+        bestTarget.obj.position.z
+      );
+      return;
+    }
+
+    // 2. Otherwise intersect ground plane at player's height
+    aimPlane.constant = -(avatar.root.position.y + 0.2);
+    aimRaycaster.ray.intersectPlane(aimPlane, aimPoint);
+  };
+
+  const sampleGroundY = (x, z) => {
+    if (!heightSampler) return SPAWN_POS.y;
+    return Math.max(SPAWN_POS.y, heightSampler(x, z));
   };
 
   const resetToSpawn = (zOverride = SPAWN_POS.z, xOverride = SPAWN_POS.x) => {
@@ -208,9 +388,77 @@ export function createPlayerController(scene, camera, controls) {
     state.verticalVel = 0;
     state.jumpOffset = 0;
     state.enterArmed = true;
+    prevAvatarPos.copy(avatar.root.position);
   };
 
   resetToSpawn();
+
+  const dismountCurrent = () => {
+    const m = state.activeMount;
+    if (!m) return;
+    m.entity.isMounted = false;
+    if (m.kind === 'dragon') {
+      m.entity.baseY = m.obj.position.y;
+      if (m.entity.breath) m.entity.breath.visible = false;
+    }
+    // Step cleanly off beside the vehicle / animal
+    const sideYaw = state.facingYaw + Math.PI / 2;
+    const dropX = m.obj.position.x + Math.sin(sideYaw) * 1.8;
+    const dropZ = m.obj.position.z + Math.cos(sideYaw) * 1.8;
+    const gy = sampleGroundY(dropX, dropZ);
+    avatar.root.position.set(dropX, gy, dropZ);
+    avatar.bodyGroup.position.y = 0;
+    avatar.legL.visible = true;
+    avatar.legR.visible = true;
+    avatar.ring.visible = true;
+    state.activeMount = null;
+    state.jumpOffset = 0;
+    state.verticalVel = 0;
+    prevAvatarPos.copy(avatar.root.position);
+    worldAudio?.playDismountSound();
+  };
+
+  const findNearestMount = () => {
+    let best = null;
+    let bestDist = 4.8;
+    for (const m of mountables) {
+      const dist = Math.hypot(
+        m.obj.position.x - avatar.root.position.x,
+        m.obj.position.z - avatar.root.position.z
+      );
+      // Allow mounting sky dragons only when near ground/hovering
+      const dy = Math.abs(m.obj.position.y - avatar.root.position.y);
+      if (dist < bestDist && dy < 4.5) {
+        bestDist = dist;
+        best = m;
+      }
+    }
+    return best;
+  };
+
+  const toggleMount = () => {
+    if (!state.active) return;
+    if (state.activeMount) {
+      dismountCurrent();
+      return;
+    }
+    const target = findNearestMount();
+    if (!target) return;
+    state.activeMount = target;
+    target.entity.isMounted = true;
+    state.facingYaw = target.obj.rotation.y;
+    state.jumpOffset = 0;
+    state.verticalVel = 0;
+    if (target.kind === 'dragon') {
+      state.flyAltitude = Math.max(target.obj.position.y, sampleGroundY(target.obj.position.x, target.obj.position.z) + 2.2);
+    }
+    avatar.ring.visible = false;
+    if (target.kind === 'car') {
+      avatar.legL.visible = false;
+      avatar.legR.visible = false;
+    }
+    worldAudio?.playMountSound(target.kind);
+  };
 
   const setKeyFromCode = (code, pressed) => {
     if (code === 'KeyW' || code === 'ArrowUp') keys.up = pressed;
@@ -219,6 +467,61 @@ export function createPlayerController(scene, camera, controls) {
     else if (code === 'KeyD' || code === 'ArrowRight') keys.right = pressed;
     else if (code === 'ShiftLeft' || code === 'ShiftRight') keys.sprint = pressed;
     else if (code === 'Space') keys.jump = pressed;
+    else if (code === 'KeyC' || code === 'ControlLeft') keys.descend = pressed;
+    else if (code === 'KeyE' && pressed) {
+      shootShotgun();
+    } else if (code === 'KeyF' && pressed) {
+      toggleMount();
+    }
+  };
+
+  const shootShotgun = () => {
+    if (!state.active || !state.hasShotgun || state.ammo <= 0 || state.fireCooldown > 0) {
+      return;
+    }
+    if (state.hasMouseAim) {
+      updateMouseTarget();
+      const dx = aimPoint.x - avatar.root.position.x;
+      const dz = aimPoint.z - avatar.root.position.z;
+      if (Math.hypot(dx, dz) > 0.25) {
+        state.facingYaw = Math.atan2(dx, dz);
+        avatar.root.rotation.y = state.facingYaw;
+      }
+    }
+    state.ammo -= 1;
+    state.fireCooldown = 0.36;
+    worldAudio?.playShotgun(state.activeMount?.kind === 'dragon');
+    if (state.activeMount?.kind === 'dragon') {
+      state.dragonBreathTimer = 0.45;
+    }
+    const baseYaw = state.facingYaw;
+    const originX = avatar.root.position.x + Math.sin(baseYaw) * 0.65;
+    const originY = avatar.root.position.y + 0.95;
+    const originZ = avatar.root.position.z + Math.cos(baseYaw) * 0.65;
+
+    // Calculate vertical pitch velocity so player can also shoot flying Dragons & Birds!
+    let vyBase = 0;
+    if (state.hasMouseAim && state.lockedRival) {
+      const horizDist = Math.max(
+        1.5,
+        Math.hypot(aimPoint.x - originX, aimPoint.z - originZ)
+      );
+      vyBase = ((aimPoint.y - originY) / horizDist) * 34;
+    }
+
+    for (let i = -2; i <= 2; i += 1) {
+      const a = baseYaw + i * 0.075;
+      const mesh = new THREE.Mesh(bulletGeom, bulletMat);
+      mesh.position.set(originX, originY, originZ);
+      scene.add(mesh);
+      bullets3D.push({
+        mesh,
+        vx: Math.sin(a) * 34,
+        vy: vyBase,
+        vz: Math.cos(a) * 34,
+        life: 1.1,
+      });
+    }
   };
 
   const handleKeyDown = (event) => {
@@ -252,8 +555,12 @@ export function createPlayerController(scene, camera, controls) {
     keys.right = false;
     keys.sprint = false;
     keys.jump = false;
+    keys.descend = false;
     touchInput.x = 0;
     touchInput.y = 0;
+    touchInput.sprint = false;
+    touchInput.jump = false;
+    touchInput.descend = false;
   };
 
   window.addEventListener('keydown', handleKeyDown);
@@ -263,20 +570,238 @@ export function createPlayerController(scene, camera, controls) {
   return {
     avatar,
 
+    isActive() {
+      return state.active;
+    },
+
+    setHeightSampler(fn) {
+      heightSampler = fn || null;
+    },
+
+    setAudio(audio) {
+      worldAudio = audio || null;
+    },
+
+    getMountAudioState() {
+      return {
+        activeMount: state.activeMount,
+        speed: Math.hypot(velocity.x, velocity.z),
+      };
+    },
+
+    setPickups(pickups) {
+      worldPickups = pickups || [];
+    },
+
+    setMountables(countryRoads, wildlife, zooPark) {
+      const list = [];
+      for (const za of zooPark?.zooAnimals || []) {
+        list.push({
+          kind: za.kind,
+          label: za.label,
+          icon: za.icon,
+          obj: za.root,
+          entity: za,
+          speed: za.speed,
+          boost: za.boost,
+          seatY: za.seatY,
+          seatZ: -0.05,
+        });
+      }
+      for (const car of countryRoads?.cars || []) {
+        list.push({
+          kind: 'car',
+          label: car.label || 'Country Car',
+          icon: car.icon || '🚗',
+          obj: car.mesh,
+          entity: car,
+          speed: car.mode === 'parked' ? 14.5 : 12.5,
+          boost: car.mode === 'parked' ? 22.0 : 18.5,
+          seatY: 0.32,
+          seatZ: -0.05,
+        });
+      }
+      for (const dr of wildlife?.dragonList || []) {
+        list.push({
+          kind: 'dragon',
+          label: 'Sky Dragon',
+          icon: '🐉',
+          obj: dr.root,
+          entity: dr,
+          speed: 15.5,
+          boost: 24.0,
+          seatY: 0.65,
+          seatZ: 0.1,
+        });
+      }
+      for (const l of wildlife?.lionList || []) {
+        list.push({
+          kind: 'lion',
+          label: 'Royal Lion',
+          icon: '🦁',
+          obj: l.root,
+          entity: l,
+          speed: 11.5,
+          boost: 16.5,
+          seatY: 1.05,
+          seatZ: -0.05,
+        });
+      }
+      for (const el of wildlife?.elephantList || []) {
+        list.push({
+          kind: 'elephant',
+          label: 'Giant Elephant',
+          icon: '🐘',
+          obj: el.root,
+          entity: el,
+          speed: 8.5,
+          boost: 12.0,
+          seatY: 2.35,
+          seatZ: 0.1,
+        });
+      }
+      for (const gf of wildlife?.giraffeList || []) {
+        list.push({
+          kind: 'giraffe',
+          label: 'Giraffe',
+          icon: '🦒',
+          obj: gf.root,
+          entity: gf,
+          speed: 10.5,
+          boost: 14.5,
+          seatY: 1.9,
+          seatZ: -0.1,
+        });
+      }
+      for (const pd of wildlife?.pandaList || []) {
+        list.push({
+          kind: 'panda',
+          label: 'Giant Panda',
+          icon: '🐼',
+          obj: pd.root,
+          entity: pd,
+          speed: 8.0,
+          boost: 11.5,
+          seatY: 1.05,
+          seatZ: -0.05,
+        });
+      }
+      for (const d of wildlife?.deerList || []) {
+        list.push({
+          kind: 'deer',
+          label: 'Forest Deer',
+          icon: '🦌',
+          obj: d.root,
+          entity: d,
+          speed: 11.0,
+          boost: 15.5,
+          seatY: 0.95,
+          seatZ: -0.05,
+        });
+      }
+      mountables = list;
+
+      // Register ALL wildlife & zoo animals as shootable/killable targets!
+      const targets = [];
+      const addTargets = (arr, maxHp, hitRadius, hitY, lockY) => {
+        for (const entity of arr || []) {
+          targets.push({
+            obj: entity.root,
+            entity,
+            hp: maxHp,
+            maxHp,
+            hitRadius,
+            hitY,
+            lockY,
+            respawn: 0,
+          });
+        }
+      };
+      addTargets(wildlife?.dragonList, 140, 2.4, 0.4, 2.2);
+      addTargets(wildlife?.elephantList, 105, 1.9, 1.4, 3.2);
+      addTargets(wildlife?.lionList, 100, 1.35, 0.8, 2.1);
+      addTargets(wildlife?.giraffeList, 70, 1.3, 1.6, 4.1);
+      addTargets(wildlife?.pandaList, 70, 1.15, 0.7, 1.9);
+      addTargets(wildlife?.deerList, 70, 1.15, 0.8, 2.0);
+      addTargets(wildlife?.bunnyList, 35, 0.9, 0.3, 1.1);
+      addTargets(wildlife?.duckList, 35, 0.9, 0.25, 1.0);
+      addTargets(wildlife?.birdList, 35, 1.3, 0.2, 1.0);
+      addTargets(zooPark?.zooAnimals, 100, 1.5, 1.0, 2.5);
+      shootableAnimals = targets;
+    },
+
+    toggleMount() {
+      toggleMount();
+    },
+
+    triggerShoot() {
+      shootShotgun();
+    },
+
+    setMouseAim(ndcX, ndcY) {
+      aimNdc.set(ndcX, ndcY);
+      state.hasMouseAim = true;
+      updateMouseTarget();
+    },
+
+    clearMouseAim() {
+      state.hasMouseAim = false;
+      state.lockedRival = null;
+      aimReticle.visible = false;
+      lockMarker.visible = false;
+    },
+
+    getCombatStats() {
+      return {
+        hasShotgun: state.hasShotgun,
+        ammo: state.ammo,
+        kills: state.kills,
+      };
+    },
+
     setActive(isActive) {
       if (state.active === isActive) return;
       state.active = isActive;
       avatar.root.visible = isActive;
+      for (const rv of rivals) {
+        rv.mesh.root.visible = isActive && rv.hp > 0;
+      }
       if (isActive) {
+        controls.maxPolarAngle = Math.PI * 0.54;
+        state.hasShotgun = true;
+        if (state.ammo < 12) state.ammo = 16;
         resetToSpawn();
+        controls.target.set(
+          avatar.root.position.x,
+          avatar.root.position.y + 1.35,
+          avatar.root.position.z
+        );
+        camera.position.set(
+          avatar.root.position.x,
+          avatar.root.position.y + 3.6,
+          avatar.root.position.z + 6.8
+        );
+        controls.update();
       } else {
+        dismountCurrent();
+        controls.maxPolarAngle = Math.PI * 0.62;
+        aimReticle.visible = false;
+        lockMarker.visible = false;
+        state.lockedRival = null;
         handleBlur();
       }
     },
 
-    setTouchInput(x, y) {
+    setTouchInput(x, y, autoSprint = false) {
       touchInput.x = x;
       touchInput.y = y;
+      touchInput.sprint = Boolean(autoSprint);
+    },
+
+    setTouchAction(action, pressed) {
+      if (action === 'sprint') touchInput.sprint = Boolean(pressed);
+      else if (action === 'jump') touchInput.jump = Boolean(pressed);
+      else if (action === 'descend') touchInput.descend = Boolean(pressed);
     },
 
     triggerJump() {
@@ -291,7 +816,15 @@ export function createPlayerController(scene, camera, controls) {
       resetToSpawn(3.35, x);
     },
 
-    update({ dt, t, isWebsiteOpen, onEnterStore, onNearbyStoreChange }) {
+    update({
+      dt,
+      t,
+      isWebsiteOpen,
+      onEnterStore,
+      onNearbyStoreChange,
+      onMountStatusChange,
+      onCombatStatsChange,
+    }) {
       if (!state.active) {
         return { proximityKey: null, proximityOpen: 0 };
       }
@@ -327,94 +860,428 @@ export function createPlayerController(scene, camera, controls) {
         moveDir.normalize();
       }
 
-      const maxSpeed = keys.sprint ? 7.2 : 4.4;
-      const accel = 1 - Math.exp(-10 * dt);
+      const mount = state.activeMount;
+      const baseSpeed = mount ? mount.speed : 4.4;
+      const boostSpeed = mount ? mount.boost : 7.2;
+      const isBoosting = keys.sprint || touchInput.sprint;
+      const isJumpHeld = keys.jump || touchInput.jump;
+      const isDescendHeld = keys.descend || touchInput.descend;
+      const maxSpeed = isBoosting ? boostSpeed : baseSpeed;
+      const accel = 1 - Math.exp(-(mount?.kind === 'car' ? 6.5 : 10) * dt);
       velocity.x += (moveDir.x * maxSpeed - velocity.x) * accel;
       velocity.z += (moveDir.z * maxSpeed - velocity.z) * accel;
 
-      // 2. Apply horizontal movement with smart storefront wall collision (doors stay open!)
-      const nextX = THREE.MathUtils.clamp(
-        avatar.root.position.x + velocity.x * dt,
-        -12.5,
-        12.5
-      );
-      let nextZ = THREE.MathUtils.clamp(
-        avatar.root.position.z + velocity.z * dt,
-        -7.2,
-        10.8
-      );
+      // 2. Apply unlimited horizontal movement (on foot, driving car, or riding/flying animal!)
+      const curPos = mount ? mount.obj.position : avatar.root.position;
+      const nextX = curPos.x + velocity.x * dt;
+      let nextZ = curPos.z + velocity.z * dt;
 
-      // Prevent walking through solid side/back walls of the store row (-1.65 < z < 1.05)
-      // while allowing smooth entry right through the 4 front doorways!
+      // Prevent walking/driving through solid side/back walls of the store row (unless flying high on Dragon!)
+      const flyingHigh = mount?.kind === 'dragon' && state.flyAltitude > 5.0;
       const inStoreZBand = nextZ > -1.7 && nextZ < 0.9;
-      if (inStoreZBand && Math.abs(nextX) < 9.9) {
-        // Check if aligned with a store doorway opening
-        const alignedDoor = STORE_LIST.some(
-          (s) => Math.abs(nextX - s.centerX) < 1.55
-        );
+      if (!flyingHigh && inStoreZBand && Math.abs(nextX) < 9.9) {
+        const alignedDoor =
+          !mount && STORE_LIST.some((s) => Math.abs(nextX - s.centerX) < 1.55);
         if (!alignedDoor || nextZ < -0.5) {
-          nextZ = avatar.root.position.z;
+          nextZ = curPos.z;
         }
       }
 
-      avatar.root.position.x = nextX;
-      avatar.root.position.z = nextZ;
+      const targetGroundY = sampleGroundY(nextX, nextZ);
+      state.groundY = targetGroundY;
 
-      // 3. Jump physics
-      if (keys.jump && state.jumpOffset <= 0.01) {
-        state.verticalVel = 6.2;
-      }
-      state.verticalVel -= 18.5 * dt;
-      state.jumpOffset = Math.max(0, state.jumpOffset + state.verticalVel * dt);
-      if (state.jumpOffset === 0 && state.verticalVel < 0) {
-        state.verticalVel = 0;
+      if (mount) {
+        mount.obj.position.x = nextX;
+        mount.obj.position.z = nextZ;
+
+        if (mount.kind === 'dragon') {
+          // 3D Aerial Flight: Space/UP climbs higher, C/Ctrl/DOWN descends!
+          const climbSpeed = 10.5;
+          if (isJumpHeld) state.flyAltitude += climbSpeed * dt;
+          if (isDescendHeld) state.flyAltitude -= climbSpeed * dt;
+          state.flyAltitude = THREE.MathUtils.clamp(
+            state.flyAltitude,
+            targetGroundY + 1.5,
+            52
+          );
+          mount.obj.position.y +=
+            (state.flyAltitude - mount.obj.position.y) * (1 - Math.exp(-8 * dt));
+          state.dragonBreathTimer = Math.max(0, state.dragonBreathTimer - dt);
+          if (mount.entity.breath) {
+            mount.entity.breath.visible = state.dragonBreathTimer > 0;
+          }
+        } else {
+          // Cars & ground animals hug terrain slopes smoothly (with jump for animals!)
+          if (mount.kind !== 'car') {
+            if (isJumpHeld && state.jumpOffset <= 0.01) {
+              state.verticalVel = 7.4;
+            }
+            state.verticalVel -= 18.5 * dt;
+            state.jumpOffset = Math.max(0, state.jumpOffset + state.verticalVel * dt);
+            if (state.jumpOffset === 0 && state.verticalVel < 0) state.verticalVel = 0;
+          } else {
+            state.jumpOffset = 0;
+          }
+          const baseLift = mount.kind === 'car' ? 0.18 : 0.0;
+          mount.obj.position.y +=
+            (targetGroundY + baseLift + state.jumpOffset - mount.obj.position.y) *
+            (1 - Math.exp(-16 * dt));
+        }
+
+        // Smoothly steer car / animal toward travel direction
+        const mSpeed = Math.hypot(velocity.x, velocity.z);
+        if (mSpeed > 0.2) {
+          const steerYaw = Math.atan2(velocity.x, velocity.z);
+          mount.obj.rotation.y +=
+            shortestAngleDelta(mount.obj.rotation.y, steerYaw) *
+            (1 - Math.exp(-(mount.kind === 'car' ? 8 : 11) * dt));
+        }
+
+        // Animate ridden animal limbs in sync with riding speed
+        const e = mount.entity;
+        const mSwing = Math.sin(t * (5 + mSpeed * 0.45)) * 0.48 * Math.min(1, mSpeed / 4);
+        if (e.legFL) {
+          e.legFL.rotation.x = mSwing;
+          e.legBR.rotation.x = mSwing;
+          e.legFR.rotation.x = -mSwing;
+          e.legBL.rotation.x = -mSwing;
+        }
+        if (e.tailPivot) e.tailPivot.rotation.z = Math.sin(t * 4.5) * 0.35;
+        if (e.trunkPivot) e.trunkPivot.rotation.x = Math.sin(t * 2.5) * 0.25;
+        if (e.earL && e.earR) {
+          e.earL.rotation.y = 0.25 + Math.sin(t * 3.0) * 0.25;
+          e.earR.rotation.y = -0.25 - Math.sin(t * 3.0) * 0.25;
+        }
+
+        // Seat player avatar smoothly on the car / animal!
+        avatar.root.position.set(
+          mount.obj.position.x + Math.sin(mount.obj.rotation.y) * mount.seatZ,
+          mount.obj.position.y + mount.seatY,
+          mount.obj.position.z + Math.cos(mount.obj.rotation.y) * mount.seatZ
+        );
+      } else {
+        avatar.root.position.x = nextX;
+        avatar.root.position.z = nextZ;
+        const groundAlpha = 1 - Math.exp(-16 * dt);
+        avatar.root.position.y +=
+          (targetGroundY - avatar.root.position.y) * groundAlpha;
+
+        // 3. On-foot Jump physics
+        if (isJumpHeld && state.jumpOffset <= 0.01) {
+          state.verticalVel = 6.2;
+        }
+        state.verticalVel -= 18.5 * dt;
+        state.jumpOffset = Math.max(0, state.jumpOffset + state.verticalVel * dt);
+        if (state.jumpOffset === 0 && state.verticalVel < 0) {
+          state.verticalVel = 0;
+        }
       }
 
-      // 4. Smooth facing rotation & limb walking animations
+      // Report nearby or active mount status to React HUD
+      const nearMount = mount ? null : findNearestMount();
+      state.nearbyMount = nearMount;
+      const nextStatusKey = mount
+        ? `mounted:${mount.kind}:${mount.label}`
+        : nearMount
+          ? `near:${nearMount.kind}:${nearMount.label}`
+          : '';
+      if (nextStatusKey !== state.mountStatusKey) {
+        state.mountStatusKey = nextStatusKey;
+        if (mount) {
+          onMountStatusChange?.({
+            mounted: true,
+            kind: mount.kind,
+            label: mount.label,
+            icon: mount.icon,
+          });
+        } else if (nearMount) {
+          onMountStatusChange?.({
+            mounted: false,
+            kind: nearMount.kind,
+            label: nearMount.label,
+            icon: nearMount.icon,
+          });
+        } else {
+          onMountStatusChange?.(null);
+        }
+      }
+
+      // 4. Smooth facing rotation (aims smoothly toward mouse target / locked enemy!) & limb animations
+      if (state.hasMouseAim) {
+        updateMouseTarget();
+      }
       const speed = Math.hypot(velocity.x, velocity.z);
-      if (speed > 0.15) {
+      if (state.hasMouseAim) {
+        const aimDx = aimPoint.x - avatar.root.position.x;
+        const aimDz = aimPoint.z - avatar.root.position.z;
+        if (Math.hypot(aimDx, aimDz) > 0.35) {
+          const targetYaw = Math.atan2(aimDx, aimDz);
+          state.facingYaw +=
+            shortestAngleDelta(state.facingYaw, targetYaw) *
+            (1 - Math.exp(-16 * dt));
+        }
+        // Update 3D ground reticle & enemy lock-on diamond
+        aimReticle.visible = true;
+        const retY = sampleGroundY(aimPoint.x, aimPoint.z) + 0.14;
+        aimReticle.position.set(aimPoint.x, retY, aimPoint.z);
+        reticleRing.rotation.z = t * 2.4;
+        if (state.lockedRival) {
+          reticleRingMat.color.set('#f43f5e');
+          const pulse = 1.05 + Math.sin(t * 10) * 0.16;
+          aimReticle.scale.setScalar(pulse);
+          lockMarker.visible = true;
+          lockMarker.position.set(
+            state.lockedRival.obj.position.x,
+            state.lockedRival.obj.position.y +
+              state.lockedRival.lockY +
+              Math.sin(t * 6) * 0.12,
+            state.lockedRival.obj.position.z
+          );
+          lockMarker.rotation.y = t * 4.2;
+        } else {
+          reticleRingMat.color.set('#38bdf8');
+          aimReticle.scale.setScalar(1);
+          lockMarker.visible = false;
+        }
+      } else if (speed > 0.15) {
         const targetYaw = Math.atan2(velocity.x, velocity.z);
         state.facingYaw +=
           shortestAngleDelta(state.facingYaw, targetYaw) *
           (1 - Math.exp(-12 * dt));
       }
-      avatar.root.rotation.y = state.facingYaw;
+      if (mount) {
+        // Face forward naturally with the dragon, animal, or car (or toward locked target when aiming)
+        avatar.root.rotation.y = state.lockedRival
+          ? state.facingYaw
+          : mount.obj.rotation.y;
+        const rideBob = Math.sin(t * 4.5) * 0.025;
+        if (mount.kind === 'car') {
+          // Seated inside car holding the steering wheel
+          avatar.bodyGroup.position.y = -0.28;
+          avatar.bodyGroup.rotation.x = 0.05;
+          avatar.legL.rotation.set(-1.35, 0, 0);
+          avatar.legR.rotation.set(-1.35, 0, 0);
+          avatar.armL.rotation.x = -1.12;
+          avatar.armR.rotation.x = -1.12;
+        } else {
+          // Seated straddling the back of the Dragon or Animal!
+          avatar.bodyGroup.position.y = -0.34 + rideBob;
+          avatar.bodyGroup.rotation.x = mount.kind === 'dragon' ? 0.18 : 0.12;
+          avatar.legL.rotation.set(-1.25, 0, 0.28);
+          avatar.legR.rotation.set(-1.25, 0, -0.28);
+          avatar.armL.rotation.x = -0.98;
+          avatar.armR.rotation.x = state.hasShotgun ? -1.15 : -0.98;
+        }
+        avatar.head.rotation.y = Math.sin(t * 1.2) * 0.08;
+        avatar.shotgun.visible = state.hasShotgun && mount.kind !== 'car';
+      } else {
+        avatar.root.rotation.y = state.facingYaw;
 
-      const speedRatio = THREE.MathUtils.clamp(speed / 4.4, 0, 1.5);
-      state.walkCycle += dt * (4.5 + speedRatio * 6.5);
+        const speedRatio = THREE.MathUtils.clamp(speed / 4.4, 0, 1.5);
+        state.walkCycle += dt * (4.5 + speedRatio * 6.5);
 
-      const swing = Math.sin(state.walkCycle) * 0.65 * Math.min(speedRatio, 1.2);
-      const bob =
-        state.jumpOffset > 0.01
-          ? 0
-          : Math.abs(Math.sin(state.walkCycle)) * 0.08 * Math.min(speedRatio, 1) +
-            Math.sin(t * 2.4) * 0.012;
+        const swing = Math.sin(state.walkCycle) * 0.65 * Math.min(speedRatio, 1.2);
+        const bob =
+          state.jumpOffset > 0.01
+            ? 0
+            : Math.abs(Math.sin(state.walkCycle)) * 0.08 * Math.min(speedRatio, 1) +
+              Math.sin(t * 2.4) * 0.012;
 
-      avatar.bodyGroup.position.y = state.jumpOffset + bob;
-      avatar.legL.rotation.x = swing;
-      avatar.legR.rotation.x = -swing;
-      avatar.armL.rotation.x = -swing * 0.85;
-      avatar.armR.rotation.x = swing * 0.85;
-      avatar.head.rotation.y = Math.sin(t * 1.4) * 0.08 * (1 - Math.min(speedRatio, 1));
-      avatar.ring.rotation.z = t * 1.2;
+        avatar.bodyGroup.position.y = state.jumpOffset + bob;
+        avatar.bodyGroup.rotation.x = 0;
+        avatar.legL.rotation.set(swing, 0, 0);
+        avatar.legR.rotation.set(-swing, 0, 0);
+        avatar.armL.rotation.x = -swing * 0.85;
+        avatar.armR.rotation.x = swing * 0.85;
+        avatar.head.rotation.y =
+          Math.sin(t * 1.4) * 0.08 * (1 - Math.min(speedRatio, 1));
+        avatar.ring.rotation.z = t * 1.2;
+        avatar.shotgun.visible = state.hasShotgun;
+        if (state.hasShotgun) {
+          avatar.armR.rotation.x = -1.15;
+        }
+      }
 
-      // 5. Third-Person Smooth Follow Camera
-      const followAlpha = 1 - Math.exp(-5.5 * dt);
+      state.fireCooldown = Math.max(0, state.fireCooldown - dt);
+
+      // Animate & collect Shotgun pickups inside Homes & Hotels
+      for (const pk of worldPickups) {
+        if (pk.collected) {
+          pk.respawnTimer -= dt;
+          if (pk.respawnTimer <= 0) {
+            pk.collected = false;
+            pk.mesh.visible = true;
+          }
+          continue;
+        }
+        pk.mesh.rotation.y = t * 1.8;
+        pk.mesh.position.y = pk.baseY + Math.sin(t * 2.6) * 0.12;
+        if (
+          Math.hypot(
+            avatar.root.position.x - pk.worldX,
+            avatar.root.position.z - pk.worldZ
+          ) < 1.85
+        ) {
+          pk.collected = true;
+          pk.respawnTimer = 15;
+          pk.mesh.visible = false;
+          state.hasShotgun = true;
+          state.ammo += 8;
+        }
+      }
+
+      // Update Roaming AI Rivals
+      for (const rv of rivals) {
+        if (rv.hp <= 0) {
+          rv.respawn -= dt;
+          if (rv.respawn <= 0) {
+            rv.hp = 100;
+            rv.mesh.root.visible = true;
+          }
+          continue;
+        }
+        const rx = rv.homeX + Math.sin(t * 0.55 + rv.phase) * 3.2;
+        const rz = rv.homeZ + Math.cos(t * 0.45 + rv.phase) * 3.2;
+        const dx = rx - rv.mesh.root.position.x;
+        const dz = rz - rv.mesh.root.position.z;
+        rv.mesh.root.position.x = rx;
+        rv.mesh.root.position.z = rz;
+        rv.mesh.root.position.y = sampleGroundY(rx, rz);
+        rv.mesh.root.rotation.y = Math.atan2(dx, dz);
+        const sw = Math.sin(t * 6 + rv.phase) * 0.5;
+        rv.mesh.legL.rotation.x = sw;
+        rv.mesh.legR.rotation.x = -sw;
+      }
+
+      // Respawn defeated animals after 12 seconds so the ecosystem refreshes
+      for (const an of shootableAnimals) {
+        if (an.hp <= 0) {
+          an.respawn -= dt;
+          if (an.respawn <= 0) {
+            an.hp = an.maxHp;
+            an.obj.visible = true;
+          }
+        }
+      }
+
+      // Update 3D Shotgun Bullets & Rival + Animal Hits
+      for (let i = bullets3D.length - 1; i >= 0; i -= 1) {
+        const b = bullets3D[i];
+        b.mesh.position.x += b.vx * dt;
+        b.mesh.position.y += (b.vy || 0) * dt;
+        b.mesh.position.z += b.vz * dt;
+        b.life -= dt;
+        let remove = b.life <= 0;
+
+        if (!remove) {
+          for (const rv of rivals) {
+            if (rv.hp <= 0) continue;
+            if (
+              Math.hypot(
+                b.mesh.position.x - rv.mesh.root.position.x,
+                b.mesh.position.z - rv.mesh.root.position.z
+              ) < 0.95 &&
+              Math.abs(b.mesh.position.y - (rv.mesh.root.position.y + 0.9)) < 1.6
+            ) {
+              rv.hp -= 35;
+              remove = true;
+              worldAudio?.playHit();
+              const sp = new THREE.Mesh(sparkGeom, sparkMat);
+              sp.position.set(
+                rv.mesh.root.position.x,
+                rv.mesh.root.position.y + 0.95,
+                rv.mesh.root.position.z
+              );
+              scene.add(sp);
+              sparks.push({ mesh: sp, life: 0.22 });
+              if (rv.hp <= 0) {
+                rv.respawn = 5;
+                rv.mesh.root.visible = false;
+                state.kills += 1;
+              }
+              break;
+            }
+          }
+        }
+
+        if (!remove) {
+          for (const an of shootableAnimals) {
+            if (an.hp <= 0 || !an.obj.visible || an.entity.isMounted) continue;
+            const dXZ = Math.hypot(
+              b.mesh.position.x - an.obj.position.x,
+              b.mesh.position.z - an.obj.position.z
+            );
+            const dY = Math.abs(b.mesh.position.y - (an.obj.position.y + an.hitY));
+            if (dXZ < an.hitRadius && dY < Math.max(1.8, an.hitRadius)) {
+              an.hp -= 35;
+              remove = true;
+              worldAudio?.playHit();
+              const sp = new THREE.Mesh(sparkGeom, sparkMat);
+              sp.position.set(
+                an.obj.position.x,
+                an.obj.position.y + an.hitY,
+                an.obj.position.z
+              );
+              scene.add(sp);
+              sparks.push({ mesh: sp, life: 0.28 });
+              if (an.hp <= 0) {
+                an.respawn = 12;
+                an.obj.visible = false;
+                state.kills += 1;
+                if (state.lockedRival === an) {
+                  state.lockedRival = null;
+                }
+              }
+              break;
+            }
+          }
+        }
+
+        if (remove) {
+          scene.remove(b.mesh);
+          bullets3D.splice(i, 1);
+        }
+      }
+
+      // Report live kills & ammo changes to HUD
+      const combatKey = `${state.kills}:${state.ammo}`;
+      if (combatKey !== state.lastCombatKey) {
+        state.lastCombatKey = combatKey;
+        onCombatStatsChange?.({ kills: state.kills, ammo: state.ammo });
+      }
+
+      // Animate enemy hit sparks
+      for (let i = sparks.length - 1; i >= 0; i -= 1) {
+        const sp = sparks[i];
+        sp.life -= dt;
+        sp.mesh.scale.setScalar(1 + (0.22 - sp.life) * 8);
+        if (sp.life <= 0) {
+          scene.remove(sp.mesh);
+          sparks.splice(i, 1);
+        }
+      }
+
+      // 5. Third-Person Follow Camera (translates by hero delta so you can freely orbit 360°!)
+      moveDelta.subVectors(avatar.root.position, prevAvatarPos);
+      camera.position.add(moveDelta);
+      controls.target.add(moveDelta);
+      prevAvatarPos.copy(avatar.root.position);
+
+      const followAlpha = 1 - Math.exp(-8 * dt);
       desiredTarget.set(
         avatar.root.position.x,
         avatar.root.position.y + 1.35 + state.jumpOffset * 0.35,
-        avatar.root.position.z - 0.8
+        avatar.root.position.z
       );
       controls.target.lerp(desiredTarget, followAlpha);
-
-      desiredCamPos.set(
-        avatar.root.position.x * 0.92,
-        avatar.root.position.y + 3.45,
-        avatar.root.position.z + 6.4
-      );
-      camera.position.lerp(desiredCamPos, followAlpha);
       controls.autoRotate = false;
       controls.update();
+      // Always keep Play Mode camera strictly above the actual terrain at camera's XZ
+      const camGroundY = sampleGroundY(camera.position.x, camera.position.z);
+      const minPlayCamY = Math.max(1.05, camGroundY + 0.72, state.groundY + 0.65);
+      if (camera.position.y < minPlayCamY) {
+        camera.position.y = minPlayCamY;
+      }
 
       // 6. Store Doorway Proximity & Walk-Into-Home Detection
       let proximityKey = null;
