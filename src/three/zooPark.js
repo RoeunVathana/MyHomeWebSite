@@ -58,6 +58,52 @@ function createDirectionSignTexture() {
   return tex;
 }
 
+function createPlazaPaverTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const cx = 256;
+  const cy = 256;
+
+  // Warm sandstone & cream stone plaza base
+  const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, 256);
+  bg.addColorStop(0, '#f1f5f9');
+  bg.addColorStop(0.55, '#e2e8f0');
+  bg.addColorStop(0.88, '#cbd5e1');
+  bg.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Decorative concentric paver rings & radial joints
+  ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+  ctx.lineWidth = 3;
+  for (const r of [96, 148, 198, 240]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 96, cy + Math.sin(a) * 96);
+    ctx.lineTo(cx + Math.cos(a) * 252, cy + Math.sin(a) * 252);
+    ctx.stroke();
+  }
+
+  // Golden mosaic accent ring
+  ctx.strokeStyle = 'rgba(234, 179, 8, 0.65)';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 174, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createFenceEnclosure(w, d, gateSide, mats) {
   const g = new THREE.Group();
   const postStep = 2.4;
@@ -110,6 +156,22 @@ function createFenceEnclosure(w, d, gateSide, mats) {
   addSide(w / 2, d / 2, w / 2, -d / 2, gateSide === 'right');
   addSide(w / 2, -d / 2, -w / 2, -d / 2, gateSide === 'back');
   addSide(-w / 2, -d / 2, -w / 2, d / 2, gateSide === 'left');
+
+  // Sturdy stone-footed corner pillars topped with warm glowing safari lanterns!
+  for (const [cx, cz] of [
+    [-w / 2, -d / 2],
+    [w / 2, -d / 2],
+    [-w / 2, d / 2],
+    [w / 2, d / 2],
+  ]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.55, 0.34), mats.darkStone);
+    pillar.position.set(cx, 0.72, cz);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.42), mats.gold);
+    cap.position.set(cx, 1.54, cz);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), mats.lantern);
+    orb.position.set(cx, 1.72, cz);
+    g.add(pillar, cap, orb);
+  }
   return g;
 }
 
@@ -301,64 +363,110 @@ export function createZooPark() {
   root.add(archGroup);
   snappable.push({ obj: archGroup, x: gateX, z: gateZ, yOffset: -0.05 });
 
-  // === 3. CENTRAL ZOO PLAZA & SPARKLING FOUNTAIN ===
+  // === 3. CENTRAL ROYAL ZOO PLAZA, MULTI-TIER FOUNTAIN, LANTERNS & PLANTERS ===
   const plazaGroup = new THREE.Group();
   plazaGroup.position.set(ZOO_X, 0, ZOO_Z);
-  const plazaDisc = new THREE.Mesh(new THREE.CylinderGeometry(7.4, 7.8, 0.9, 28), mats.stone);
+  const plazaPaverMat = new THREE.MeshStandardMaterial({
+    map: createPlazaPaverTexture(),
+    roughness: 0.68,
+    metalness: 0.08,
+  });
+  const plazaDisc = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 0.9, 32), [
+    mats.darkStone,
+    plazaPaverMat,
+    mats.darkStone,
+  ]);
   plazaDisc.position.y = -0.32;
-  const fBase = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.6, 0.65, 20), mats.darkStone);
-  fBase.position.y = 0.42;
-  const fWater = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 0.16, 20), mats.water);
-  fWater.position.y = 0.72;
-  const fSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.9, 10), mats.stone);
-  fSpire.position.y = 1.45;
-  const fOrb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), mats.water);
-  fOrb.position.y = 2.65;
-  plazaGroup.add(plazaDisc, fBase, fWater, fSpire, fOrb);
+  const plazaRim = new THREE.Mesh(new THREE.TorusGeometry(7.25, 0.14, 10, 40), mats.gold);
+  plazaRim.rotation.x = Math.PI / 2;
+  plazaRim.position.y = 0.14;
 
-  // 4 Wooden Zoo Park Benches around the fountain
+  // Multi-tiered Illuminated Crystal Fountain
+  const fBase = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.85, 0.72, 24), mats.darkStone);
+  fBase.position.y = 0.46;
+  const fRim = new THREE.Mesh(new THREE.TorusGeometry(2.52, 0.12, 10, 28), mats.stone);
+  fRim.rotation.x = Math.PI / 2;
+  fRim.position.y = 0.84;
+  const fWater = new THREE.Mesh(new THREE.CylinderGeometry(2.34, 2.34, 0.18, 24), mats.water);
+  fWater.position.y = 0.76;
+  const fSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.48, 2.1, 12), mats.stone);
+  fSpire.position.y = 1.55;
+  const fTierBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 0.42, 0.34, 18), mats.darkStone);
+  fTierBowl.position.y = 1.85;
+  const fTierWater = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.02, 0.12, 18), mats.water);
+  fTierWater.position.y = 2.02;
+  const fOrb = new THREE.Mesh(new THREE.SphereGeometry(0.45, 14, 12), mats.water);
+  fOrb.position.y = 2.95;
+  const fRing = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.05, 8, 24), mats.lantern);
+  fRing.rotation.x = Math.PI / 2;
+  fRing.position.y = 2.95;
+  plazaGroup.add(plazaDisc, plazaRim, fBase, fRim, fWater, fSpire, fTierBowl, fTierWater, fOrb, fRing);
+
+  // 4 Benches + 4 Glowing Safari Garden Lamp Posts + Tropical Flower Planters around the Plaza
+  const planterMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.78 });
+  const blossomMat = new THREE.MeshStandardMaterial({
+    color: '#fb7185',
+    emissive: new THREE.Color('#f43f5e'),
+    emissiveIntensity: 0.45,
+  });
   for (let i = 0; i < 4; i += 1) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     const bench = new THREE.Group();
-    bench.position.set(Math.cos(a) * 4.6, 0.14, Math.sin(a) * 4.6);
+    bench.position.set(Math.cos(a) * 4.55, 0.14, Math.sin(a) * 4.55);
     bench.rotation.y = -a;
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 1.65), mats.woodLight);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.1, 1.75), mats.woodLight);
     seat.position.y = 0.42;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 1.65), mats.wood);
-    back.position.set(-0.22, 0.68, 0);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 1.75), mats.wood);
+    back.position.set(-0.22, 0.7, 0);
     bench.add(seat, back);
     plazaGroup.add(bench);
+
+    // Warm Safari Lamp Post + Flower Planter at outer plaza edge
+    const la = a + Math.PI / 4;
+    const lx = Math.cos(la) * 6.35;
+    const lz = Math.sin(la) * 6.35;
+    const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 3.1, 8), mats.darkStone);
+    lampPost.position.set(lx, 1.65, lz);
+    const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mats.lantern);
+    lampBulb.position.set(lx, 3.3, lz);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.42, 0.45, 10), mats.wood);
+    pot.position.set(lx * 0.84, 0.35, lz * 0.84);
+    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.52, 1), planterMat);
+    bush.position.set(lx * 0.84, 0.78, lz * 0.84);
+    const flower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), blossomMat);
+    flower.position.set(lx * 0.84, 1.15, lz * 0.84);
+    plazaGroup.add(lampPost, lampBulb, pot, bush, flower);
   }
 
-  // Clean stone park walkways radiating from the Central Zoo Plaza directly to all 4 animal habitats
+  // Clean sandstone park walkways with dark stone borders connecting Plaza cleanly to all 4 Habitats (ZERO fence overlap!)
   [
-    { dx: -9.5, dz: 6.5 },   // -> Lion Savanna
-    { dx: 10.0, dz: -5.5 },  // -> Elephant Sanctuary
-    { dx: 9.5, dz: 8.0 },    // -> Giraffe Meadow
-    { dx: -1.0, dz: -10.5 }, // -> Panda Bamboo Garden
+    { dx: -10.2, dz: 6.6 },   // -> Lion Savanna
+    { dx: 10.6, dz: -6.0 },   // -> Elephant Sanctuary
+    { dx: 10.0, dz: 8.6 },    // -> Giraffe Meadow
+    { dx: -0.8, dz: -11.2 },  // -> Panda Bamboo Garden
   ].forEach((wp) => {
     const len = Math.hypot(wp.dx, wp.dz);
-    const walk = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.34, len),
-      mats.stone
-    );
-    walk.position.set(wp.dx * 0.5, -0.04, wp.dz * 0.5);
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.36, len), mats.stone);
+    walk.position.set(wp.dx * 0.5, -0.05, wp.dz * 0.5);
     walk.rotation.y = Math.atan2(wp.dx, wp.dz);
-    plazaGroup.add(walk);
+    const border = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.28, len), mats.darkStone);
+    border.position.set(wp.dx * 0.5, -0.08, wp.dz * 0.5);
+    border.rotation.y = Math.atan2(wp.dx, wp.dz);
+    plazaGroup.add(border, walk);
   });
 
   root.add(plazaGroup);
   snappable.push({ obj: plazaGroup, x: ZOO_X, z: ZOO_Z, yOffset: 0.22, footprint: 6.5 });
 
-  // === 4. FOUR FENCED THEMED ZOO HABITATS WITH LIVE ANIMALS ===
+  // === 4. FOUR CLEANLY SPACED THEMED ZOO HABITATS WITH LIVE ANIMALS ===
   const habitats = [
     {
       name: 'Lion Savanna',
       kind: 'lion',
       label: 'Zoo Lion',
       icon: '🦁',
-      cx: ZOO_X - 11,
-      cz: ZOO_Z + 8,
+      cx: ZOO_X - 14.5,
+      cz: ZOO_Z + 9.2,
       w: 11,
       d: 10,
       gate: 'right',
@@ -373,8 +481,8 @@ export function createZooPark() {
       kind: 'elephant',
       label: 'Zoo Elephant',
       icon: '🐘',
-      cx: ZOO_X + 12,
-      cz: ZOO_Z - 7,
+      cx: ZOO_X + 15.0,
+      cz: ZOO_Z - 8.2,
       w: 12,
       d: 11,
       gate: 'left',
@@ -389,8 +497,8 @@ export function createZooPark() {
       kind: 'giraffe',
       label: 'Zoo Giraffe',
       icon: '🦒',
-      cx: ZOO_X + 11,
-      cz: ZOO_Z + 10,
+      cx: ZOO_X + 14.2,
+      cz: ZOO_Z + 12.0,
       w: 11,
       d: 10,
       gate: 'left',
@@ -405,8 +513,8 @@ export function createZooPark() {
       kind: 'panda',
       label: 'Zoo Panda',
       icon: '🐼',
-      cx: ZOO_X - 1,
-      cz: ZOO_Z - 13,
+      cx: ZOO_X - 1.0,
+      cz: ZOO_Z - 15.5,
       w: 11,
       d: 9,
       gate: 'front',
