@@ -885,7 +885,7 @@ export function createCountryRoads() {
     isMounted: false,
   });
 
-  // Extra cruising AI cars so EVERY route (West, East & Safari Zoo Blvd) has lively traffic!
+  // Extra cruising AI cars & BMW Moto GS 1250 motorcycles across EVERY street route!
   const routeCarSpecs = [
     { color: '#ef4444', label: 'West Cruiser', sport: false, mode: 'west', progress: 0.22, speed: 0.14 },
     { color: '#38bdf8', label: 'West GT Sport', sport: true, mode: 'west', progress: 1.25, speed: 0.17 },
@@ -907,6 +907,32 @@ export function createCountryRoads() {
       progress: spec.progress,
       laneOffset: 0.85,
       baseY: 0.24,
+      isMounted: false,
+    });
+  }
+
+  // 4 Cruising BMW Moto GS 1250 motorcycles riding live on the Ring Road, Highway, West & East streets!
+  const streetMotoSpecs = [
+    { label: 'Ring Moto GS 1250', mode: 'ring', dir: 1, progress: 0.82, laneOffset: 0.82, speed: 0.2 },
+    { label: 'Highway Moto GS', mode: 'highway', dir: 1, progress: 0.62, laneOffset: 0.85, speed: 0.21 },
+    { label: 'West Moto GS', mode: 'west', dir: 1, progress: 0.72, laneOffset: 0.85, speed: 0.2 },
+    { label: 'East Moto GS', mode: 'east', dir: 1, progress: 0.85, laneOffset: 0.85, speed: 0.2 },
+  ];
+  for (const spec of streetMotoSpecs) {
+    const mesh = createMotoGS(carMats);
+    root.add(mesh);
+    cars.push({
+      mesh,
+      label: spec.label,
+      icon: '🏍️',
+      vehicleKind: 'moto',
+      mode: spec.mode,
+      dir: spec.dir,
+      maxSpeed: spec.speed,
+      curSpeed: spec.speed,
+      progress: spec.progress,
+      laneOffset: spec.laneOffset,
+      baseY: 0.18,
       isMounted: false,
     });
   }
