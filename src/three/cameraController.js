@@ -3,7 +3,8 @@ import { DEFAULT_CAMERA, STORES, STORE_LIST } from '../config/stores';
 
 export function getResponsiveFov(width, height) {
   const aspect = width / Math.max(height, 1);
-  if (aspect < 0.72) return 64;
+  if (aspect < 0.62) return 72;
+  if (aspect < 0.78) return 64;
   if (aspect < 1.05) return 54;
   if (aspect < 1.35) return 46;
   return 42;

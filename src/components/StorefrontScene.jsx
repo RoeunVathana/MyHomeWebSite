@@ -17,6 +17,7 @@ import { createStoreInteriors } from '../three/storeInteriors';
 import { createBackyardItems } from '../three/backyardItems';
 import { createFrontyardItems } from '../three/frontyardItems';
 import { collectPeople, updatePeople } from '../three/peopleAnimator';
+import { createPlayerController } from '../three/playerController';
 import {
   createCameraController,
   getResponsiveFov,
@@ -25,12 +26,15 @@ import {
 export default function StorefrontScene({
   isNight,
   isSnowing,
+  isPlayMode,
   isWebsiteOpen,
   autoRotate,
   cameraCommand,
   reloadKey,
+  playControlsRef,
   onClickStoreMesh,
   onHoverStore,
+  onNearbyStoreChange,
   onScrollEnterStore,
   onEnterAnimationComplete,
   onLoadProgress,
@@ -42,10 +46,12 @@ export default function StorefrontScene({
   const propsRef = useRef({
     isNight,
     isSnowing,
+    isPlayMode,
     isWebsiteOpen,
     autoRotate,
     onClickStoreMesh,
     onHoverStore,
+    onNearbyStoreChange,
     onScrollEnterStore,
     onEnterAnimationComplete,
     onLoadProgress,
@@ -57,10 +63,12 @@ export default function StorefrontScene({
     propsRef.current = {
       isNight,
       isSnowing,
+      isPlayMode,
       isWebsiteOpen,
       autoRotate,
       onClickStoreMesh,
       onHoverStore,
+      onNearbyStoreChange,
       onScrollEnterStore,
       onEnterAnimationComplete,
       onLoadProgress,
@@ -72,14 +80,17 @@ export default function StorefrontScene({
     if (engine) {
       engine.state.targetIsNight = isNight;
       engine.state.targetIsSnowing = Boolean(isSnowing);
+      engine.playerController.setActive(Boolean(isPlayMode));
     }
   }, [
     isNight,
     isSnowing,
+    isPlayMode,
     isWebsiteOpen,
     autoRotate,
     onClickStoreMesh,
     onHoverStore,
+    onNearbyStoreChange,
     onScrollEnterStore,
     onEnterAnimationComplete,
     onLoadProgress,
@@ -200,6 +211,16 @@ export default function StorefrontScene({
     const frontyard = createFrontyardItems();
     scene.add(frontyard.group);
     const cameraController = createCameraController(camera, controls, initialFov);
+    const playerController = createPlayerController(scene, camera, controls);
+    playerController.setActive(Boolean(propsRef.current.isPlayMode));
+
+    if (playControlsRef) {
+      playControlsRef.current = {
+        setTouchInput: (x, y) => playerController.setTouchInput(x, y),
+        jump: () => playerController.triggerJump(),
+        stepOutOfStore: (key) => playerController.stepOutOfStore(key),
+      };
+    }
 
     const glbNodes = {
       halos: [],
@@ -223,7 +244,7 @@ export default function StorefrontScene({
       hoveredStoreKey: null,
     };
 
-    const engine = { state, cameraController };
+    const engine = { state, cameraController, playerController };
     engineRef.current = engine;
 
     const handleControlsStart = () => {
@@ -567,19 +588,41 @@ export default function StorefrontScene({
         hoveredStoreKey: state.hoveredStoreKey,
       });
 
-      const { proximityKey, proximityOpen } = cameraController.update({
-        dt,
-        autoRotate: propsRef.current.autoRotate,
-        isWebsiteOpen: propsRef.current.isWebsiteOpen,
-        openDoorKey: state.openDoorKey,
-        doorRigs: doors.rigs,
-        onOpenDoor: (doorKey) => {
-          state.openDoorKey = doorKey;
-        },
-        onScrollEnterStore: (key) => propsRef.current.onScrollEnterStore?.(key),
-        onEnterComplete: (key) =>
-          propsRef.current.onEnterAnimationComplete?.(key),
-      });
+      let proximityKey = null;
+      let proximityOpen = 0;
+
+      if (propsRef.current.isPlayMode) {
+        const res = playerController.update({
+          dt,
+          t,
+          isWebsiteOpen: propsRef.current.isWebsiteOpen,
+          onEnterStore: (key) => {
+            state.openDoorKey = key;
+            propsRef.current.onScrollEnterStore?.(key);
+          },
+          onNearbyStoreChange: (key) =>
+            propsRef.current.onNearbyStoreChange?.(key),
+        });
+        proximityKey = res.proximityKey;
+        proximityOpen = res.proximityOpen;
+      } else {
+        const res = cameraController.update({
+          dt,
+          autoRotate: propsRef.current.autoRotate,
+          isWebsiteOpen: propsRef.current.isWebsiteOpen,
+          openDoorKey: state.openDoorKey,
+          doorRigs: doors.rigs,
+          onOpenDoor: (doorKey) => {
+            state.openDoorKey = doorKey;
+          },
+          onScrollEnterStore: (key) =>
+            propsRef.current.onScrollEnterStore?.(key),
+          onEnterComplete: (key) =>
+            propsRef.current.onEnterAnimationComplete?.(key),
+        });
+        proximityKey = res.proximityKey;
+        proximityOpen = res.proximityOpen;
+      }
 
       updateStoreDoors(doors.rigs, {
         openDoorKey: state.openDoorKey,
@@ -616,6 +659,10 @@ export default function StorefrontScene({
       if (engineRef.current === engine) {
         engineRef.current = null;
       }
+      if (playControlsRef) {
+        playControlsRef.current = null;
+      }
+      playerController.dispose();
 
       if (loadedModel) {
         scene.remove(loadedModel);

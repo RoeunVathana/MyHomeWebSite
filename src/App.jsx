@@ -24,6 +24,8 @@ export default function App() {
   const [autoRotate360, setAutoRotate360] = useState(
     initialSessionRef.current.autoRotate360
   );
+  const [isPlayMode, setIsPlayMode] = useState(false);
+  const [nearbyStoreKey, setNearbyStoreKey] = useState(null);
   const [activeStoreKey, setActiveStoreKey] = useState(null);
   const [hoveredStoreKey, setHoveredStoreKey] = useState(null);
   const [enteringStoreKey, setEnteringStoreKey] = useState(null);
@@ -34,9 +36,11 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const commandSeqRef = useRef(0);
+  const playControlsRef = useRef(null);
 
   const activeStore = activeStoreKey ? STORES[activeStoreKey] : null;
   const hoveredStore = hoveredStoreKey ? STORES[hoveredStoreKey] : null;
+  const nearbyStore = nearbyStoreKey ? STORES[nearbyStoreKey] : null;
   const enteringStore = enteringStoreKey ? STORES[enteringStoreKey] : null;
   const openSiteStore = openSiteStoreKey ? STORES[openSiteStoreKey] : null;
 
@@ -116,8 +120,40 @@ export default function App() {
     [openStoreDestination]
   );
 
+  const handleTogglePlayMode = useCallback(() => {
+    setIsPlayMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setViewMode('3d');
+        setActiveStoreKey(null);
+        setEnteringStoreKey(null);
+        setOpenSiteStoreKey(null);
+      } else {
+        setNearbyStoreKey(null);
+        commandSeqRef.current += 1;
+        setCameraCommand({ type: 'reset', seq: commandSeqRef.current });
+      }
+      return next;
+    });
+  }, []);
+
+  const handleCloseWebsite = useCallback(() => {
+    const prevKey = openSiteStoreKey;
+    setOpenSiteStoreKey(null);
+    setEnteringStoreKey(null);
+    setActiveStoreKey(null);
+    if (isPlayMode) {
+      playControlsRef.current?.stepOutOfStore(prevKey);
+    } else {
+      commandSeqRef.current += 1;
+      setCameraCommand({ type: 'reset', seq: commandSeqRef.current });
+    }
+  }, [isPlayMode, openSiteStoreKey]);
+
   const handleResetView = useCallback(() => {
     commandSeqRef.current += 1;
+    setIsPlayMode(false);
+    setNearbyStoreKey(null);
     setViewMode('3d');
     setActiveStoreKey(null);
     setEnteringStoreKey(null);
@@ -162,12 +198,17 @@ export default function App() {
       <StorefrontScene
         isNight={isNight}
         isSnowing={isSnowing}
+        isPlayMode={isPlayMode && viewMode === '3d'}
         isWebsiteOpen={Boolean(openSiteStoreKey)}
-        autoRotate={autoRotate360 && viewMode === '3d' && !activeStoreKey}
+        autoRotate={
+          autoRotate360 && !isPlayMode && viewMode === '3d' && !activeStoreKey
+        }
         cameraCommand={cameraCommand}
         reloadKey={reloadKey}
+        playControlsRef={playControlsRef}
         onClickStoreMesh={triggerEnterStore}
         onHoverStore={setHoveredStoreKey}
+        onNearbyStoreChange={setNearbyStoreKey}
         onScrollEnterStore={handleScrollEnterStore}
         onEnterAnimationComplete={handleEnterAnimationComplete}
         onLoadProgress={handleLoadProgress}
@@ -214,8 +255,21 @@ export default function App() {
           <span className={`dot ${enteringStore.dotClass}`} />
           <span>Opening {enteringStore.title} doors...</span>
         </div>
+      ) : isPlayMode && nearbyStore && !openSiteStore ? (
+        <div
+          className="floating-pill entering"
+          style={{ '--accent': nearbyStore.color }}
+          role="status"
+          aria-live="polite"
+        >
+          <span className={`dot ${nearbyStore.dotClass}`} />
+          <strong>{nearbyStore.title}</strong>
+          <span className="hint-sep">•</span>
+          <span>Walk inside to open website</span>
+        </div>
       ) : (
         viewMode === '3d' &&
+        !isPlayMode &&
         hoveredStore &&
         !openSiteStore && (
           <div
@@ -262,6 +316,16 @@ export default function App() {
             2D Hub
           </button>
         </div>
+
+        <button
+          type="button"
+          className={`play-btn${isPlayMode ? ' active' : ''}`}
+          title={isPlayMode ? 'Exit Play Mode' : 'Walk Around as a Character'}
+          aria-label={isPlayMode ? 'Exit Play Mode' : 'Walk Around as a Character'}
+          onClick={handleTogglePlayMode}
+        >
+          🎮 {isPlayMode ? 'Playing' : 'Play'}
+        </button>
 
         <button
           type="button"
@@ -359,7 +423,82 @@ export default function App() {
         />
       )}
 
-      {!openSiteStore && (
+      {isPlayMode && viewMode === '3d' && !openSiteStore && (
+        <div className="game-hud" aria-label="Character controls">
+          <div className="game-hint-bar">
+            <span>
+              <kbd>W</kbd>
+              <kbd>A</kbd>
+              <kbd>S</kbd>
+              <kbd>D</kbd> / Arrows: Walk
+            </span>
+            <span>
+              <kbd>Shift</kbd> Run
+            </span>
+            <span>
+              <kbd>Space</kbd> Jump
+            </span>
+          </div>
+
+          <div className="touch-pad">
+            <div className="dpad">
+              <button
+                type="button"
+                className="dpad-btn up"
+                aria-label="Walk forward"
+                onPointerDown={() => playControlsRef.current?.setTouchInput(0, 1)}
+                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                className="dpad-btn left"
+                aria-label="Walk left"
+                onPointerDown={() => playControlsRef.current?.setTouchInput(-1, 0)}
+                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
+              >
+                ◀
+              </button>
+              <button
+                type="button"
+                className="dpad-btn down"
+                aria-label="Walk backward"
+                onPointerDown={() => playControlsRef.current?.setTouchInput(0, -1)}
+                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
+              >
+                ▼
+              </button>
+              <button
+                type="button"
+                className="dpad-btn right"
+                aria-label="Walk right"
+                onPointerDown={() => playControlsRef.current?.setTouchInput(1, 0)}
+                onPointerUp={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerLeave={() => playControlsRef.current?.setTouchInput(0, 0)}
+                onPointerCancel={() => playControlsRef.current?.setTouchInput(0, 0)}
+              >
+                ▶
+              </button>
+            </div>
+            <button
+              type="button"
+              className="jump-btn"
+              onPointerDown={() => playControlsRef.current?.jump()}
+            >
+              Jump
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!openSiteStore && !isPlayMode && (
         <nav className="dock" aria-label="Store navigation">
           {STORE_LIST.map((store) => (
             <button
@@ -387,7 +526,7 @@ export default function App() {
         </nav>
       )}
 
-      <WebsiteViewer store={openSiteStore} onClose={handleResetView} />
+      <WebsiteViewer store={openSiteStore} onClose={handleCloseWebsite} />
     </main>
   );
 }

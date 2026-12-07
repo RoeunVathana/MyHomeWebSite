@@ -86,6 +86,32 @@ function createSoftParticleTexture() {
   return texture;
 }
 
+function createMoonGlowTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    0,
+    size / 2,
+    size / 2,
+    size / 2
+  );
+  grad.addColorStop(0, 'rgba(224, 242, 254, 0.95)');
+  grad.addColorStop(0.28, 'rgba(147, 197, 253, 0.55)');
+  grad.addColorStop(0.6, 'rgba(99, 102, 241, 0.18)');
+  grad.addColorStop(1, 'rgba(99, 102, 241, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function createSunGlowTexture() {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -232,15 +258,82 @@ export function createSkyAndWeatherSystem(scene) {
   const sunRaysMat = new THREE.SpriteMaterial({
     map: createSunRaysTexture(),
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.9,
     depthWrite: false,
     fog: false,
     toneMapped: false,
   });
   const sunRays = new THREE.Sprite(sunRaysMat);
-  sunRays.scale.set(30, 30, 1);
-  sunGroup.add(sunRays, sunHalo, sunCore);
+  sunRays.scale.set(32, 32, 1);
+
+  // Counter-rotating secondary soft golden sunbeam layer
+  const sunRaysMat2 = new THREE.SpriteMaterial({
+    map: createSunRaysTexture(),
+    color: '#fbbf24',
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+  });
+  const sunRays2 = new THREE.Sprite(sunRaysMat2);
+  sunRays2.scale.set(40, 40, 1);
+
+  // Subtle glowing golden atmospheric ring around sun
+  const sunRing = new THREE.Mesh(
+    new THREE.TorusGeometry(4.2, 0.08, 10, 48),
+    new THREE.MeshBasicMaterial({
+      color: '#fef08a',
+      transparent: true,
+      opacity: 0.45,
+      fog: false,
+      toneMapped: false,
+    })
+  );
+
+  sunGroup.add(sunRays2, sunRays, sunHalo, sunRing, sunCore);
   scene.add(sunGroup);
+
+  // 2b. Dreamy Celestial Moonlit Aura (tracks the GLB Moon at night)
+  const moonAuraMat = new THREE.SpriteMaterial({
+    map: createMoonGlowTexture(),
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+  });
+  const moonAura = new THREE.Sprite(moonAuraMat);
+  moonAura.name = 'MoonlitAura';
+  moonAura.scale.set(18, 18, 1);
+  moonAura.visible = false;
+  scene.add(moonAura);
+
+  // 2c. Warm Floating Golden Sun-Motes (visible in Sunny Day mode)
+  const moteCount = 85;
+  const motePos = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i += 1) {
+    motePos[i * 3] = (Math.random() - 0.5) * 34;
+    motePos[i * 3 + 1] = 1.2 + Math.random() * 11;
+    motePos[i * 3 + 2] = -8 + Math.random() * 24;
+  }
+  const moteGeom = new THREE.BufferGeometry();
+  moteGeom.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  const sunMotesMat = new THREE.PointsMaterial({
+    size: 0.3,
+    map: createSoftParticleTexture(),
+    color: '#fef08a',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  const sunMotes = new THREE.Points(moteGeom, sunMotesMat);
+  sunMotes.name = 'GoldenSunMotes';
+  sunMotes.visible = false;
+  scene.add(sunMotes);
 
   // 3. Ambient Floating Stardust
   const dustCount = 110;
@@ -373,13 +466,28 @@ export function createSkyAndWeatherSystem(scene) {
       const sunZ = -52;
       sunGroup.position.set(sunX, sunY, sunZ);
       sunGroup.visible = d > 0.02;
-      const haloScale = 21 + Math.sin(t * 2.0) * 1.4;
+      const haloScale = 23 + Math.sin(t * 2.0) * 1.8;
       sunHalo.scale.set(haloScale, haloScale, 1);
-      sunHaloMat.opacity = THREE.MathUtils.clamp(d * 1.2, 0, 0.95);
-      sunRaysMat.rotation = t * 0.14;
-      sunRaysMat.opacity = THREE.MathUtils.clamp(d * 0.9, 0, 0.82);
-      const rayScale = 29 + Math.sin(t * 1.4) * 2.0;
+      sunHaloMat.opacity = THREE.MathUtils.clamp(d * 1.25, 0, 0.96);
+      sunRaysMat.rotation = t * 0.16;
+      sunRaysMat.opacity = THREE.MathUtils.clamp(d * 0.95, 0, 0.9);
+      const rayScale = 32 + Math.sin(t * 1.4) * 2.4;
       sunRays.scale.set(rayScale, rayScale, 1);
+      sunRaysMat2.rotation = -t * 0.09;
+      sunRaysMat2.opacity = THREE.MathUtils.clamp(d * 0.62, 0, 0.58);
+      const rayScale2 = 40 + Math.cos(t * 1.1) * 3.0;
+      sunRays2.scale.set(rayScale2, rayScale2, 1);
+      const ringPulse = 1 + Math.sin(t * 2.4) * 0.08;
+      sunRing.scale.set(ringPulse, ringPulse, 1);
+      sunRing.material.opacity = THREE.MathUtils.clamp(d * 0.45, 0, 0.42);
+
+      // Golden floating sun-motes in Sunny Day mode
+      sunMotes.visible = d > 0.25;
+      if (sunMotes.visible) {
+        sunMotesMat.opacity = THREE.MathUtils.clamp((d - 0.25) / 0.75, 0, 0.68);
+        sunMotes.rotation.y = -t * 0.012;
+        sunMotes.position.y = Math.sin(t * 0.5) * 0.28;
+      }
 
       scratchSunDir.set(sunX, Math.max(sunY, 0.5), sunZ).normalize();
       skyDome.material.uniforms.uSunDir.value.copy(scratchSunDir);
@@ -507,6 +615,11 @@ export function createSkyAndWeatherSystem(scene) {
             Math.sin(t * 0.4) * 0.22,
           glbNodes.moonBasePos.z
         );
+        moonAura.visible = glbNodes.moon.visible;
+        moonAura.position.copy(glbNodes.moon.position);
+        const moonPulse = 17.5 + Math.sin(t * 1.5) * 1.4;
+        moonAura.scale.set(moonPulse, moonPulse, 1);
+        moonAuraMat.opacity = THREE.MathUtils.clamp((0.85 - d) / 0.85, 0, 0.85);
       }
 
       if (glbNodes.stars) {
