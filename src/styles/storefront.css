@@ -90,6 +90,17 @@ body,
   margin-bottom: 18px;
 }
 
+.brand-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+  border: 2px solid #b8f135;
+  box-shadow: 0 0 18px rgba(184, 241, 53, 0.45);
+  flex-shrink: 0;
+}
+
 .brand-badge {
   background: linear-gradient(135deg, #b8f135 0%, #38bdf8 100%);
   color: #07111e;
@@ -1033,6 +1044,18 @@ body,
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
 
+.status-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+  border: 2px solid #b8f135;
+  box-shadow: 0 0 24px rgba(184, 241, 53, 0.45);
+  margin: 0 auto 14px;
+  display: block;
+}
+
 .status-badge {
   display: inline-grid;
   place-items: center;
@@ -1346,122 +1369,122 @@ body,
     display: none;
   }
 
-    .hub-2d-overlay {
-      place-items: start center;
-      padding: calc(68px + env(safe-area-inset-top, 0px)) 16px calc(90px + env(safe-area-inset-bottom, 0px));
-      -webkit-overflow-scrolling: touch;
-    }
-
-    .hub-2d-header {
-      margin-bottom: 18px;
-    }
-
-    .hub-2d-close {
-      padding: 8px 14px;
-      font-size: 12px;
-    }
-
-    .hub-card {
-      padding: 20px 18px 18px;
-      border-radius: 20px;
-    }
-
-    .hub-card-title {
-      font-size: 18px;
-    }
-
-    .website-bar {
-      padding: 10px 12px;
-      gap: 10px;
-    }
-
-    .website-bar-left {
-      gap: 10px;
-    }
-
-    .website-back-btn {
-      padding: 7px 11px;
-      font-size: 11.5px;
-    }
-
-    .website-url {
-      display: none;
-    }
-
-    .website-title {
-      font-size: 13px;
-    }
-
-    .website-external-btn {
-      padding: 7px 11px;
-      font-size: 11.5px;
-    }
+  .hub-2d-overlay {
+    place-items: start center;
+    padding: calc(68px + env(safe-area-inset-top, 0px)) 16px calc(90px + env(safe-area-inset-bottom, 0px));
+    -webkit-overflow-scrolling: touch;
   }
 
-  /* Small Phones */
-  @media (max-width: 560px) {
-    .hero-hud {
-      top: calc(96px + env(safe-area-inset-top, 0px));
-    }
-
-    .hub-2d-overlay {
-      padding-top: calc(100px + env(safe-area-inset-top, 0px));
-    }
-
-    .hub-2d-grid {
-      grid-template-columns: 1fr;
-      gap: 14px;
-    }
-
-    .live-chip {
-      display: none;
-    }
-
-    .website-back-btn {
-      font-size: 11px;
-      padding: 6px 10px;
-    }
+  .hub-2d-header {
+    margin-bottom: 18px;
   }
 
-  /* Landscape Phones (Short Viewport Height) */
-  @media (max-height: 540px) {
-    .hero-hud {
-      top: 14px;
-      left: 16px;
-      max-width: 320px;
-    }
-
-    .brand-row {
-      margin-bottom: 6px;
-    }
-
-    .eyebrow,
-    .hero-sub {
-      display: none;
-    }
-
-    .hero-title {
-      font-size: 20px;
-      margin-bottom: 0;
-    }
-
-    .top-controls {
-      top: 12px;
-      right: 14px;
-    }
-
-    .dock {
-      bottom: 10px;
-      padding: 5px 8px;
-    }
-
-    .store-card {
-      bottom: 64px;
-      padding: 12px 14px;
-      width: 280px;
-    }
-
-    .store-card-domain {
-      display: none;
-    }
+  .hub-2d-close {
+    padding: 8px 14px;
+    font-size: 12px;
   }
+
+  .hub-card {
+    padding: 20px 18px 18px;
+    border-radius: 20px;
+  }
+
+  .hub-card-title {
+    font-size: 18px;
+  }
+
+  .website-bar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .website-bar-left {
+    gap: 10px;
+  }
+
+  .website-back-btn {
+    padding: 7px 11px;
+    font-size: 11.5px;
+  }
+
+  .website-url {
+    display: none;
+  }
+
+  .website-title {
+    font-size: 13px;
+  }
+
+  .website-external-btn {
+    padding: 7px 11px;
+    font-size: 11.5px;
+  }
+}
+
+/* Small Phones */
+@media (max-width: 560px) {
+  .hero-hud {
+    top: calc(96px + env(safe-area-inset-top, 0px));
+  }
+
+  .hub-2d-overlay {
+    padding-top: calc(100px + env(safe-area-inset-top, 0px));
+  }
+
+  .hub-2d-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .live-chip {
+    display: none;
+  }
+
+  .website-back-btn {
+    font-size: 11px;
+    padding: 6px 10px;
+  }
+}
+
+/* Landscape Phones (Short Viewport Height) */
+@media (max-height: 540px) {
+  .hero-hud {
+    top: 14px;
+    left: 16px;
+    max-width: 320px;
+  }
+
+  .brand-row {
+    margin-bottom: 6px;
+  }
+
+  .eyebrow,
+  .hero-sub {
+    display: none;
+  }
+
+  .hero-title {
+    font-size: 20px;
+    margin-bottom: 0;
+  }
+
+  .top-controls {
+    top: 12px;
+    right: 14px;
+  }
+
+  .dock {
+    bottom: 10px;
+    padding: 5px 8px;
+  }
+
+  .store-card {
+    bottom: 64px;
+    padding: 12px 14px;
+    width: 280px;
+  }
+
+  .store-card-domain {
+    display: none;
+  }
+}

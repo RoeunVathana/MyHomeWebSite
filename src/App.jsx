@@ -173,7 +173,9 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    const logoUrl = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}logo.jpg`;
+
+  return () => window.removeEventListener('keydown', onKeyDown);
   }, [openSiteStoreKey, viewMode, handleResetView]);
 
   const handleLoadProgress = useCallback((pct) => setLoadProgress(pct), []);
@@ -192,6 +194,8 @@ export default function App() {
     setLoadProgress(0);
     setReloadKey((prev) => prev + 1);
   }, []);
+
+  const logoUrl = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}logo.jpg`;
 
   return (
     <main className={`storefront-page${isNight ? ' theme-night' : ' theme-day'}`}>
@@ -231,7 +235,11 @@ export default function App() {
           </div>
         ) : (
           <div className="status-panel">
-            <div className="status-badge">RV</div>
+            <img
+              src={logoUrl}
+              alt="RoeunVathana Logo"
+              className="status-logo"
+            />
             <div className="status-label">
               Loading 3D Storefront{loadProgress > 0 ? ` (${loadProgress}%)` : '...'}
             </div>
@@ -286,7 +294,11 @@ export default function App() {
 
       <header className={`hero-hud${viewMode === '2d' ? ' compact' : ''}`}>
         <div className="brand-row">
-          <span className="brand-badge">RV</span>
+          <img
+            src={logoUrl}
+            alt="RoeunVathana"
+            className="brand-logo"
+          />
           <span className="brand-name">ROEUNVATHANA</span>
           <span className="live-chip">
             <span className="live-dot" /> 4 Live Apps
