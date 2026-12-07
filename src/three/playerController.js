@@ -210,6 +210,7 @@ export function createPlayerController(scene, camera, controls) {
   let worldPickups = [];
   let mountables = [];
   let shootableAnimals = [];
+  let battleTargets = [];
   let worldAudio = null;
 
   // 3D Shotgun bullets + Roaming AI Rival Players
@@ -256,8 +257,12 @@ export function createPlayerController(scene, camera, controls) {
     nearbyStoreKey: null,
     hasShotgun: true,
     ammo: 16,
+    reserveAmmo: 48,
+    reloadTimer: 0,
+    weaponLevel: 1,
     kills: 0,
     fireCooldown: 0,
+    battleFrozen: false,
     hasMouseAim: false,
     lockedRival: null,
     activeMount: null,
@@ -346,7 +351,7 @@ export function createPlayerController(scene, camera, controls) {
       }
     }
 
-    for (const an of shootableAnimals) {
+    for (const an of [...shootableAnimals, ...battleTargets]) {
       if (an.hp <= 0 || !an.obj.visible || an.entity.isMounted) continue;
       rivalCenter.set(
         an.obj.position.x,
@@ -389,6 +394,32 @@ export function createPlayerController(scene, camera, controls) {
     state.jumpOffset = 0;
     state.enterArmed = true;
     prevAvatarPos.copy(avatar.root.position);
+  };
+
+  const teleportTo = ({ x = SPAWN_POS.x, z = SPAWN_POS.z, y = null, yaw = Math.PI } = {}) => {
+    dismountCurrent();
+    const groundY = y == null ? sampleGroundY(x, z) : Number(y);
+    avatar.root.position.set(Number(x) || 0, Number.isFinite(groundY) ? groundY : SPAWN_POS.y, Number(z) || 0);
+    avatar.root.rotation.y = yaw;
+    state.facingYaw = yaw;
+    velocity.set(0, 0, 0);
+    state.verticalVel = 0;
+    state.jumpOffset = 0;
+    state.enterArmed = true;
+    state.nearbyStoreKey = null;
+    state.mountStatusKey = '';
+    prevAvatarPos.copy(avatar.root.position);
+    controls.target.set(
+      avatar.root.position.x,
+      avatar.root.position.y + 1.35,
+      avatar.root.position.z
+    );
+    camera.position.set(
+      avatar.root.position.x,
+      avatar.root.position.y + 3.6,
+      avatar.root.position.z + 6.8
+    );
+    controls.update();
   };
 
   resetToSpawn();
@@ -470,13 +501,15 @@ export function createPlayerController(scene, camera, controls) {
     else if (code === 'KeyC' || code === 'ControlLeft') keys.descend = pressed;
     else if (code === 'KeyE' && pressed) {
       shootShotgun();
+    } else if (code === 'KeyR' && pressed) {
+      reloadShotgun();
     } else if (code === 'KeyF' && pressed) {
       toggleMount();
     }
   };
 
   const shootShotgun = () => {
-    if (!state.active || !state.hasShotgun || state.ammo <= 0 || state.fireCooldown > 0) {
+    if (!state.active || state.battleFrozen || !state.hasShotgun || state.ammo <= 0 || state.fireCooldown > 0 || state.reloadTimer > 0) {
       return;
     }
     if (state.hasMouseAim) {
@@ -522,6 +555,13 @@ export function createPlayerController(scene, camera, controls) {
         life: 1.1,
       });
     }
+  };
+
+  const reloadShotgun = () => {
+    if (!state.active || state.battleFrozen || state.reloadTimer > 0 || state.ammo >= 16 || state.reserveAmmo <= 0) {
+      return;
+    }
+    state.reloadTimer = 1.05;
   };
 
   const handleKeyDown = (event) => {
@@ -591,6 +631,41 @@ export function createPlayerController(scene, camera, controls) {
 
     setPickups(pickups) {
       worldPickups = pickups || [];
+    },
+
+    setBattleTargets(targets) {
+      battleTargets = targets || [];
+    },
+
+    getAvatarPosition(out = new THREE.Vector3()) {
+      return out.copy(avatar.root.position);
+    },
+
+    getFacingYaw() {
+      return state.facingYaw;
+    },
+
+    teleportTo,
+
+    setBattleFrozen(frozen) {
+      state.battleFrozen = Boolean(frozen);
+      if (state.battleFrozen) handleBlur();
+    },
+
+    resetCombatStats() {
+      state.kills = 0;
+      state.ammo = 16;
+      state.reserveAmmo = 48;
+      state.reloadTimer = 0;
+      state.lastCombatKey = '';
+    },
+
+    setWeaponLevel(level = 1) {
+      state.weaponLevel = Math.max(1, Math.min(10, Number(level) || 1));
+    },
+
+    addAmmo(amount = 8) {
+      state.reserveAmmo += Math.max(0, Number(amount) || 0);
     },
 
     setMountables(countryRoads, wildlife, zooPark) {
@@ -738,6 +813,10 @@ export function createPlayerController(scene, camera, controls) {
       shootShotgun();
     },
 
+    reload() {
+      reloadShotgun();
+    },
+
     setMouseAim(ndcX, ndcY) {
       aimNdc.set(ndcX, ndcY);
       state.hasMouseAim = true;
@@ -755,6 +834,9 @@ export function createPlayerController(scene, camera, controls) {
       return {
         hasShotgun: state.hasShotgun,
         ammo: state.ammo,
+        reserveAmmo: state.reserveAmmo,
+        reloading: state.reloadTimer > 0,
+        weaponLevel: state.weaponLevel,
         kills: state.kills,
       };
     },
@@ -762,6 +844,7 @@ export function createPlayerController(scene, camera, controls) {
     setActive(isActive) {
       if (state.active === isActive) return;
       state.active = isActive;
+      state.battleFrozen = false;
       avatar.root.visible = isActive;
       for (const rv of rivals) {
         rv.mesh.root.visible = isActive && rv.hp > 0;
@@ -826,6 +909,11 @@ export function createPlayerController(scene, camera, controls) {
       onCombatStatsChange,
     }) {
       if (!state.active) {
+        return { proximityKey: null, proximityOpen: 0 };
+      }
+
+      if (state.battleFrozen) {
+        velocity.set(0, 0, 0);
         return { proximityKey: null, proximityOpen: 0 };
       }
 
@@ -1103,6 +1191,15 @@ export function createPlayerController(scene, camera, controls) {
       }
 
       state.fireCooldown = Math.max(0, state.fireCooldown - dt);
+      if (state.reloadTimer > 0) {
+        state.reloadTimer = Math.max(0, state.reloadTimer - dt);
+        if (state.reloadTimer === 0) {
+          const needed = Math.max(0, 16 - state.ammo);
+          const loaded = Math.min(needed, state.reserveAmmo);
+          state.ammo += loaded;
+          state.reserveAmmo -= loaded;
+        }
+      }
 
       // Animate & collect Shotgun pickups inside Homes & Hotels
       for (const pk of worldPickups) {
@@ -1154,7 +1251,7 @@ export function createPlayerController(scene, camera, controls) {
       }
 
       // Respawn defeated animals after 12 seconds so the ecosystem refreshes
-      for (const an of shootableAnimals) {
+      for (const an of [...shootableAnimals, ...battleTargets]) {
         if (an.hp <= 0) {
           an.respawn -= dt;
           if (an.respawn <= 0) {
@@ -1205,7 +1302,7 @@ export function createPlayerController(scene, camera, controls) {
         }
 
         if (!remove) {
-          for (const an of shootableAnimals) {
+          for (const an of [...shootableAnimals, ...battleTargets]) {
             if (an.hp <= 0 || !an.obj.visible || an.entity.isMounted) continue;
             const dXZ = Math.hypot(
               b.mesh.position.x - an.obj.position.x,
@@ -1213,7 +1310,7 @@ export function createPlayerController(scene, camera, controls) {
             );
             const dY = Math.abs(b.mesh.position.y - (an.obj.position.y + an.hitY));
             if (dXZ < an.hitRadius && dY < Math.max(1.8, an.hitRadius)) {
-              an.hp -= 35;
+              an.hp -= 35 + (state.weaponLevel - 1) * 7;
               remove = true;
               worldAudio?.playHit();
               const sp = new THREE.Mesh(sparkGeom, sparkMat);
@@ -1226,8 +1323,9 @@ export function createPlayerController(scene, camera, controls) {
               sparks.push({ mesh: sp, life: 0.28 });
               if (an.hp <= 0) {
                 an.respawn = 12;
-                an.obj.visible = false;
+                an.obj.visible = Boolean(an.battleOwned);
                 state.kills += 1;
+                an.onDefeat?.(an);
                 if (state.lockedRival === an) {
                   state.lockedRival = null;
                 }

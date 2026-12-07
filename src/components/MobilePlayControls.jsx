@@ -70,7 +70,7 @@ export default function MobilePlayControls({
       <div className="mobile-combat-badge">
         <span>🎯 {combatStats?.kills ?? 0}</span>
         <span className="mobile-badge-sep">·</span>
-        <span>🔫 {combatStats?.ammo ?? 0}</span>
+        <span>🔫 {combatStats?.ammo ?? 0}/{combatStats?.reserveAmmo ?? 48}</span>
       </div>
 
       {/* Bottom-Left: 360° Smooth Analog Thumb Joystick */}
@@ -152,6 +152,18 @@ export default function MobilePlayControls({
             <span className="act-lbl">DOWN</span>
           </button>
         )}
+
+        <button
+          type="button"
+          className="touch-act-btn reload-btn"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            playControlsRef.current?.reload?.();
+          }}
+        >
+          <span className="act-icon">↻</span>
+          <span className="act-lbl">RELOAD</span>
+        </button>
 
         <button
           type="button"

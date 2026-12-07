@@ -8,7 +8,7 @@ function createAsphaltRoadTexture() {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#252b34';
+  ctx.fillStyle = '#34404d';
   ctx.fillRect(0, 0, w, h);
 
   // Subtle realistic asphalt aggregate grain
@@ -17,13 +17,13 @@ function createAsphaltRoadTexture() {
     const y = Math.random() * h;
     ctx.fillStyle =
       Math.random() > 0.5
-        ? 'rgba(255, 255, 255, 0.05)'
-        : 'rgba(10, 12, 16, 0.08)';
+        ? 'rgba(255, 255, 255, 0.055)'
+        : 'rgba(10, 12, 16, 0.1)';
     ctx.fillRect(x, y, 2, 2);
   }
 
   // Subtle dark lane tracks
-  ctx.fillStyle = 'rgba(15, 19, 25, 0.22)';
+  ctx.fillStyle = 'rgba(15, 19, 25, 0.18)';
   ctx.fillRect(w * 0.22, 0, w * 0.14, h);
   ctx.fillRect(w * 0.64, 0, w * 0.14, h);
 
@@ -223,13 +223,14 @@ function createCountryCar(bodyHex, mats, isSport = false) {
  * Helper: builds a 100% continuous, seamless asphalt ribbon + stone side curbs
  * along a polyline, conforming smoothly to `sampleY(x, z)` with ZERO stair-step joints!
  */
-function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat) {
+function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat, sidewalkMat) {
   const group = new THREE.Group();
   const n = pts.length;
   if (n < 2) return group;
 
   const halfW = width * 0.5;
   const curbW = 0.2;
+  const sidewalkW = width >= 3 ? 0.72 : 0.5;
   const skirtDepth = 0.22;
 
   // Precompute smooth tangents & terrain-hugging left/right heights at every vertex
@@ -237,6 +238,10 @@ function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat) {
   const rightPts = [];
   const curbL = [];
   const curbR = [];
+  const sidewalkInnerL = [];
+  const sidewalkOuterL = [];
+  const sidewalkInnerR = [];
+  const sidewalkOuterR = [];
   const cumLen = [0];
 
   for (let i = 0; i < n; i += 1) {
@@ -269,10 +274,29 @@ function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat) {
     const yL = Math.max(yl, yc - 0.18) + 0.08;
     const yR = Math.max(yr, yc - 0.18) + 0.08;
 
+    const sidewalkLx = curr[0] - rx * (halfW + curbW + sidewalkW);
+    const sidewalkLz = curr[1] - rz * (halfW + curbW + sidewalkW);
+    const sidewalkRx = curr[0] + rx * (halfW + curbW + sidewalkW);
+    const sidewalkRz = curr[1] + rz * (halfW + curbW + sidewalkW);
+    const sidewalkLy = sampleY(sidewalkLx, sidewalkLz);
+    const sidewalkRy = sampleY(sidewalkRx, sidewalkRz);
+
     leftPts.push([lx, yL, lz]);
     rightPts.push([rrx, yR, rrz]);
     curbL.push([curr[0] - rx * (halfW + curbW), yL - 0.02, curr[1] - rz * (halfW + curbW)]);
     curbR.push([curr[0] + rx * (halfW + curbW), yR - 0.02, curr[1] + rz * (halfW + curbW)]);
+    sidewalkInnerL.push([curbL[i][0], curbL[i][1] + 0.025, curbL[i][2]]);
+    sidewalkOuterL.push([
+      sidewalkLx,
+      Math.max(sidewalkLy, curbL[i][1] - 0.12) + 0.025,
+      sidewalkLz,
+    ]);
+    sidewalkInnerR.push([curbR[i][0], curbR[i][1] + 0.025, curbR[i][2]]);
+    sidewalkOuterR.push([
+      sidewalkRx,
+      Math.max(sidewalkRy, curbR[i][1] - 0.12) + 0.025,
+      sidewalkRz,
+    ]);
   }
 
   // 1. Continuous Asphalt Surface Strip (shared vertices -> ZERO cracks or stair-steps!)
@@ -337,6 +361,37 @@ function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat) {
   curbMesh.matrixAutoUpdate = false;
   curbMesh.updateMatrix();
   group.add(curbMesh);
+
+  // Continuous pedestrian shoulders frame the asphalt and separate it from the grass.
+  const sidewalkPos = [];
+  const sidewalkIdx = [];
+  const addSurfaceStrip = (inner, outer) => {
+    const base = sidewalkPos.length / 3;
+    for (let i = 0; i < n; i += 1) {
+      sidewalkPos.push(...inner[i], ...outer[i]);
+      if (i < n - 1) {
+        const a = base + i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        sidewalkIdx.push(a, b, c, b, d, c);
+      }
+    }
+  };
+  addSurfaceStrip(sidewalkInnerL, sidewalkOuterL);
+  addSurfaceStrip(sidewalkOuterR, sidewalkInnerR);
+
+  const sidewalkGeom = new THREE.BufferGeometry();
+  sidewalkGeom.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(sidewalkPos, 3)
+  );
+  sidewalkGeom.setIndex(sidewalkIdx);
+  sidewalkGeom.computeVertexNormals();
+  const sidewalkMesh = new THREE.Mesh(sidewalkGeom, sidewalkMat);
+  sidewalkMesh.matrixAutoUpdate = false;
+  sidewalkMesh.updateMatrix();
+  group.add(sidewalkMesh);
 
   return group;
 }
@@ -406,16 +461,22 @@ export function createCountryRoads() {
   const asphaltTex = createAsphaltRoadTexture();
   const roadTopMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
-    roughness: 0.78,
+    roughness: 0.7,
     metalness: 0.08,
     side: THREE.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
   const curbMat = new THREE.MeshStandardMaterial({
-    color: '#475569',
-    roughness: 0.75,
-    metalness: 0.1,
+    color: '#64748b',
+    roughness: 0.82,
+    metalness: 0.06,
+    side: THREE.DoubleSide,
+  });
+  const sidewalkMat = new THREE.MeshStandardMaterial({
+    color: '#94a3b8',
+    roughness: 0.92,
+    metalness: 0.02,
     side: THREE.DoubleSide,
   });
   const poleMat = new THREE.MeshStandardMaterial({
@@ -717,6 +778,7 @@ export function createCountryRoads() {
     routeDefs,
     roadTopMat,
     curbMat,
+    sidewalkMat,
     decorations,
     trafficLights,
     cars,
@@ -742,7 +804,8 @@ export function snapCountryRoadsToGround(roads, sampleY) {
       def.closed,
       sampleY,
       roads.roadTopMat,
-      roads.curbMat
+      roads.curbMat,
+      roads.sidewalkMat
     );
     roads.group.add(ribbon);
   }

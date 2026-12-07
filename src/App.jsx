@@ -4,7 +4,10 @@ import StoreIcon from './components/StoreIcon';
 import Hub2DOverlay from './components/Hub2DOverlay';
 import WebsiteViewer from './components/WebsiteViewer';
 import MobilePlayControls from './components/MobilePlayControls';
+import OpenWorldBattleUi from './components/OpenWorldBattleUi';
+import MapTravelUi from './components/MapTravelUi';
 import { STORES, STORE_LIST } from './config/stores';
+import { WORLD_MAPS } from './game/worldMaps';
 import {
   loadSessionSettings,
   saveSessionSettings,
@@ -26,6 +29,39 @@ export default function App() {
     initialSessionRef.current.autoRotate360
   );
   const [isPlayMode, setIsPlayMode] = useState(false);
+  const [isBattleActive, setIsBattleActive] = useState(false);
+  const [battleDifficulty, setBattleDifficulty] = useState('normal');
+  const [battleResult, setBattleResult] = useState(null);
+  const [mapPanelOpen, setMapPanelOpen] = useState(false);
+  const [currentMapId, setCurrentMapId] = useState('home');
+  const [mapStats, setMapStats] = useState({
+    coins: 0,
+    blocksMined: 0,
+    blocksPlaced: 0,
+    craftedItems: 0,
+    checkpoint: 0,
+    finished: false,
+  });
+  const [battleSnapshot, setBattleSnapshot] = useState({
+    chapter: 1,
+    chapterName: 'Chapter 01',
+    stage: 1,
+    stageId: 1,
+    stageName: 'Movement Drill',
+    objective: 'Eliminate all hostile units',
+    difficultyLabel: 'Normal',
+    health: 100,
+    maxHealth: 100,
+    shield: 60,
+    maxShield: 60,
+    score: 0,
+    xp: 0,
+    coins: 0,
+    remainingEnemies: 0,
+    bossHealth: 0,
+    bossMaxHealth: 0,
+    ammo: '16/48',
+  });
   const [isMuted, setIsMuted] = useState(false);
   const [nearbyStoreKey, setNearbyStoreKey] = useState(null);
   const [mountStatus, setMountStatus] = useState(null);
@@ -133,6 +169,10 @@ export default function App() {
         setEnteringStoreKey(null);
         setOpenSiteStoreKey(null);
       } else {
+        setIsBattleActive(false);
+        setBattleResult(null);
+        setMapPanelOpen(false);
+        playControlsRef.current?.stopBattle?.();
         setNearbyStoreKey(null);
         setMountStatus(null);
         commandSeqRef.current += 1;
@@ -140,6 +180,82 @@ export default function App() {
       }
       return next;
     });
+  }, []);
+
+  const handleStartBattle = useCallback(() => {
+    setViewMode('3d');
+    setOpenSiteStoreKey(null);
+    setBattleResult(null);
+    setMapPanelOpen(false);
+    setIsPlayMode(true);
+    setIsBattleActive(true);
+  }, []);
+
+  const handleExitBattle = useCallback(() => {
+    playControlsRef.current?.stopBattle?.();
+    setBattleResult(null);
+    setMapPanelOpen(false);
+    setIsBattleActive(false);
+    setIsPlayMode(false);
+    setNearbyStoreKey(null);
+    setMountStatus(null);
+  }, []);
+
+  const handleRestartBattle = useCallback(() => {
+    setBattleResult(null);
+    setIsBattleActive(true);
+    setIsPlayMode(true);
+    playControlsRef.current?.restartBattle?.();
+  }, []);
+
+  const handleNextBattleStage = useCallback(() => {
+    setBattleResult(null);
+    setIsBattleActive(true);
+    setIsPlayMode(true);
+    playControlsRef.current?.nextBattleStage?.();
+  }, []);
+
+  const handleBattleDifficultyChange = useCallback((key) => {
+    setBattleDifficulty(key);
+    playControlsRef.current?.setBattleDifficulty?.(key);
+  }, []);
+
+  const handleToggleBattlePause = useCallback(() => {
+    playControlsRef.current?.toggleBattlePause?.();
+  }, []);
+
+  const handleMapChange = useCallback((map) => {
+    setCurrentMapId(map?.id || 'home');
+  }, []);
+
+  const handleMapStatsChange = useCallback((stats) => {
+    setMapStats(stats);
+  }, []);
+
+  const handleTeleportMap = useCallback((mapId) => {
+    playControlsRef.current?.teleportMap?.(mapId);
+    setMapPanelOpen(false);
+  }, []);
+
+  const handleMineBlock = useCallback(() => {
+    playControlsRef.current?.mineBlock?.();
+  }, []);
+
+  const handlePlaceBlock = useCallback(() => {
+    playControlsRef.current?.placeBlock?.();
+  }, []);
+
+  const handleCraftBlock = useCallback(() => {
+    playControlsRef.current?.craftBlock?.();
+  }, []);
+
+  const handleBattleUpdate = useCallback((snapshot) => {
+    setBattleSnapshot(snapshot);
+  }, []);
+
+  const handleBattleResult = useCallback(({ result, snapshot }) => {
+    setBattleSnapshot(snapshot);
+    setBattleResult(result);
   }, []);
 
   const handleCloseWebsite = useCallback(() => {
@@ -158,6 +274,8 @@ export default function App() {
   const handleResetView = useCallback(() => {
     commandSeqRef.current += 1;
     setIsPlayMode(false);
+    setIsBattleActive(false);
+    setBattleResult(null);
     setNearbyStoreKey(null);
     setViewMode('3d');
     setActiveStoreKey(null);
@@ -201,12 +319,14 @@ export default function App() {
   const logoUrl = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}logo.jpg`;
 
   return (
-    <main className={`storefront-page${isNight ? ' theme-night' : ' theme-day'}`}>
+    <main className={`storefront-page${isNight ? ' theme-night' : ' theme-day'}${isBattleActive ? ' battle-active' : ''}`}>
       <StorefrontScene
         isNight={isNight}
         isSnowing={isSnowing}
         isMuted={isMuted}
         isPlayMode={isPlayMode && viewMode === '3d'}
+        isBattleActive={isBattleActive && viewMode === '3d'}
+        battleDifficulty={battleDifficulty}
         isWebsiteOpen={Boolean(openSiteStoreKey)}
         autoRotate={
           autoRotate360 && !isPlayMode && viewMode === '3d' && !activeStoreKey
@@ -219,6 +339,10 @@ export default function App() {
         onNearbyStoreChange={setNearbyStoreKey}
         onMountStatusChange={setMountStatus}
         onCombatStatsChange={setCombatStats}
+        onBattleUpdate={handleBattleUpdate}
+        onBattleResult={handleBattleResult}
+        onMapChange={handleMapChange}
+        onMapStatsChange={handleMapStatsChange}
         onScrollEnterStore={handleScrollEnterStore}
         onEnterAnimationComplete={handleEnterAnimationComplete}
         onLoadProgress={handleLoadProgress}
@@ -426,7 +550,53 @@ export default function App() {
         >
           {isNight ? '☀' : '☾'}
         </button>
+        {!isBattleActive && (
+          <button
+            type="button"
+            className="battle-start-top-btn"
+            onClick={handleStartBattle}
+            title="Start Battle in the existing 3D world"
+          >
+            ⚔ Battle
+          </button>
+        )}
+        {isBattleActive && (
+          <button
+            type="button"
+            className="battle-exit-top-btn"
+            onClick={handleExitBattle}
+          >
+            Exit Battle
+          </button>
+        )}
       </div>
+
+      <OpenWorldBattleUi
+        active={isBattleActive && viewMode === '3d'}
+        showLauncher={!isBattleActive && !isPlayMode && viewMode === '3d' && !openSiteStore}
+        result={battleResult}
+        snapshot={{ ...battleSnapshot, ammo: `${combatStats.ammo ?? 16}/${combatStats.reserveAmmo ?? 48}` }}
+        difficulty={battleDifficulty}
+        onDifficultyChange={handleBattleDifficultyChange}
+        onStart={handleStartBattle}
+        onRestart={handleRestartBattle}
+        onNext={handleNextBattleStage}
+        onExit={handleExitBattle}
+        onTogglePause={handleToggleBattlePause}
+      />
+
+      <MapTravelUi
+        visible={isPlayMode && viewMode === '3d' && !isBattleActive && !openSiteStore}
+        open={mapPanelOpen}
+        maps={WORLD_MAPS}
+        currentMapId={currentMapId}
+        mapStats={mapStats}
+        onToggle={() => setMapPanelOpen((previous) => !previous)}
+        onTeleport={handleTeleportMap}
+        onMine={handleMineBlock}
+        onPlace={handlePlaceBlock}
+        onCraft={handleCraftBlock}
+      />
 
       <aside
         className={`store-card${
@@ -543,7 +713,7 @@ export default function App() {
               <kbd>Click</kbd> / <kbd>E</kbd> Shoot
             </span>
             <span style={{ color: '#fde047', fontWeight: 700 }}>
-              🎯 {combatStats.kills} · 🔫 {combatStats.ammo}
+              🎯 {combatStats.kills} · 🔫 {combatStats.ammo}/{combatStats.reserveAmmo ?? 48}
             </span>
           </div>
 

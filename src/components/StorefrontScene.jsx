@@ -50,6 +50,8 @@ import {
 import { createWorldAudio } from '../three/worldAudio';
 import { collectPeople, updatePeople } from '../three/peopleAnimator';
 import { createPlayerController } from '../three/playerController';
+import { createOpenWorldBattle } from '../three/openWorldBattle';
+import { createWorldMapSystem } from '../three/worldMapSystem';
 import {
   createCameraController,
   getResponsiveFov,
@@ -61,6 +63,8 @@ export default function StorefrontScene({
   isMuted,
   isPlayMode,
   isWebsiteOpen,
+  isBattleActive,
+  battleDifficulty,
   autoRotate,
   cameraCommand,
   reloadKey,
@@ -70,6 +74,10 @@ export default function StorefrontScene({
   onNearbyStoreChange,
   onMountStatusChange,
   onCombatStatsChange,
+  onBattleUpdate,
+  onBattleResult,
+  onMapChange,
+  onMapStatsChange,
   onScrollEnterStore,
   onEnterAnimationComplete,
   onLoadProgress,
@@ -84,12 +92,18 @@ export default function StorefrontScene({
     isMuted,
     isPlayMode,
     isWebsiteOpen,
+    isBattleActive,
+    battleDifficulty,
     autoRotate,
     onClickStoreMesh,
     onHoverStore,
     onNearbyStoreChange,
     onMountStatusChange,
     onCombatStatsChange,
+    onBattleUpdate,
+    onBattleResult,
+    onMapChange,
+    onMapStatsChange,
     onScrollEnterStore,
     onEnterAnimationComplete,
     onLoadProgress,
@@ -104,12 +118,18 @@ export default function StorefrontScene({
       isMuted,
       isPlayMode,
       isWebsiteOpen,
+      isBattleActive,
+      battleDifficulty,
       autoRotate,
       onClickStoreMesh,
       onHoverStore,
       onNearbyStoreChange,
       onMountStatusChange,
       onCombatStatsChange,
+      onBattleUpdate,
+      onBattleResult,
+      onMapChange,
+      onMapStatsChange,
       onScrollEnterStore,
       onEnterAnimationComplete,
       onLoadProgress,
@@ -127,6 +147,13 @@ export default function StorefrontScene({
         engine.state.openDoorKey = null;
       }
       engine.playerController.setActive(nextPlay);
+      engine.battleSystem?.setCallbacks({
+        onUpdate: onBattleUpdate,
+        onResult: onBattleResult,
+      });
+      engine.mapSystem?.setCallbacks({ onMapChange, onMapStatsChange });
+      engine.battleSystem?.setDifficulty(battleDifficulty);
+      engine.battleSystem?.setActive(Boolean(isBattleActive));
     }
   }, [
     isNight,
@@ -134,12 +161,18 @@ export default function StorefrontScene({
     isMuted,
     isPlayMode,
     isWebsiteOpen,
+    isBattleActive,
+    battleDifficulty,
     autoRotate,
     onClickStoreMesh,
     onHoverStore,
     onNearbyStoreChange,
     onMountStatusChange,
     onCombatStatsChange,
+    onBattleUpdate,
+    onBattleResult,
+    onMapChange,
+    onMapStatsChange,
     onScrollEnterStore,
     onEnterAnimationComplete,
     onLoadProgress,
@@ -276,6 +309,16 @@ export default function StorefrontScene({
     const cameraController = createCameraController(camera, controls, initialFov);
     const playerController = createPlayerController(scene, camera, controls);
     const worldAudio = createWorldAudio();
+    const mapSystem = createWorldMapSystem(scene, playerController);
+    mapSystem.setCallbacks({
+      onMapChange: propsRef.current.onMapChange,
+      onMapStatsChange: propsRef.current.onMapStatsChange,
+    });
+    const battleSystem = createOpenWorldBattle(scene, camera, playerController, worldAudio);
+    battleSystem.setCallbacks({
+      onUpdate: propsRef.current.onBattleUpdate,
+      onResult: propsRef.current.onBattleResult,
+    });
     worldAudio.setMuted(Boolean(propsRef.current.isMuted));
     playerController.setAudio(worldAudio);
     playerController.setPickups(worldBuildings.pickups);
@@ -290,7 +333,20 @@ export default function StorefrontScene({
           playerController.setTouchAction(action, pressed),
         jump: () => playerController.triggerJump(),
         shoot: () => playerController.triggerShoot(),
+        reload: () => playerController.reload?.(),
         toggleMount: () => playerController.toggleMount(),
+        startBattle: () => battleSystem.start({ difficulty: propsRef.current.battleDifficulty }),
+        restartBattle: () => battleSystem.restart(),
+        nextBattleStage: () => battleSystem.nextStage(),
+        toggleBattlePause: () => battleSystem.togglePause?.(),
+        setBattleDifficulty: (key) => battleSystem.setDifficulty(key),
+        stopBattle: () => battleSystem.setActive(false),
+        teleportMap: (mapId) => mapSystem.teleportToMap(mapId),
+        mineBlock: () => mapSystem.mineNearbyBlock(),
+        placeBlock: () => mapSystem.placeNearbyBlock(),
+        craftBlock: () => mapSystem.craftBlockItem(),
+        getMaps: () => mapSystem.maps,
+        getCurrentMap: () => mapSystem.getCurrentMap(),
         stepOutOfStore: (key) => {
           state.openDoorKey = null;
           playerController.stepOutOfStore(key);
@@ -321,8 +377,9 @@ export default function StorefrontScene({
       hoveredStoreKey: null,
     };
 
-    const engine = { state, cameraController, playerController, worldAudio };
+    const engine = { state, cameraController, playerController, worldAudio, battleSystem, mapSystem };
     engineRef.current = engine;
+    battleSystem.setActive(Boolean(propsRef.current.isBattleActive));
 
     const handleControlsStart = () => {
       cameraController.cancelFlight();
@@ -659,13 +716,16 @@ export default function StorefrontScene({
         loadedModel.updateMatrixWorld(true);
         // Bake O(1) heightfield once so all 40+ dynamic objects skip per-frame raycasting!
         const sampleHeightFast = bakeTerrainHeightMap(groundMeshes);
+        const sampleMapHeight = (x, z) =>
+          mapSystem.getGroundY(x, z, sampleHeightFast(x, z));
         snapWorldBuildingsToGround(worldBuildings, sampleHeightFast);
         snapWildlifeToGround(wildlifeAndJungle, sampleHeightFast, worldBuildings);
         snapCountryRoadsToGround(countryRoads, sampleHeightFast);
         snapZooToGround(zooPark, sampleHeightFast);
         snapTrainSystemToGround(trainSystem, sampleHeightFast);
         cameraController.setHeightSampler(sampleHeightFast);
-        playerController.setHeightSampler(sampleHeightFast);
+        playerController.setHeightSampler(sampleMapHeight);
+        battleSystem.setGroundSampler(sampleMapHeight);
 
         // Batch static meshes across Hotels, Villas, Roads, Zoo & Jungle Ferns
         // Slashes ~2,200+ draw calls down to ~220 draw calls for 60fps on all devices!
@@ -861,6 +921,11 @@ export default function StorefrontScene({
         proximityOpen = res.proximityOpen;
       }
 
+      if (propsRef.current.isBattleActive) {
+        mapSystem.update({ dt, t });
+        battleSystem.update({ dt, t });
+      }
+
       updateStoreDoors(doors.rigs, {
         openDoorKey: state.openDoorKey,
         hoveredStoreKey: state.hoveredStoreKey,
@@ -900,6 +965,8 @@ export default function StorefrontScene({
         playControlsRef.current = null;
       }
       playerController.dispose();
+      battleSystem.dispose();
+      mapSystem.dispose();
       worldAudio.dispose();
 
       if (loadedModel) {

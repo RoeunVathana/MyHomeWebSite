@@ -442,6 +442,8 @@ export default function TopDownShooterPage() {
         player.x += mx * speed * dt;
         player.y += my * speed * dt;
         resolveWalls(player);
+        player.x = clamp(player.x, player.r, MAP_SIZE - player.r);
+        player.y = clamp(player.y, player.r, MAP_SIZE - player.r);
 
         if (mLen > 0.1) {
           player.walkPhase += dt * 11;
@@ -561,6 +563,8 @@ export default function TopDownShooterPage() {
           bot.y += moveY * 135 * dt;
           bot.walkPhase += dt * 7;
           resolveWalls(bot);
+          bot.x = clamp(bot.x, bot.r, MAP_SIZE - bot.r);
+          bot.y = clamp(bot.y, bot.r, MAP_SIZE - bot.r);
         }
 
         // 4. Bullets & Destructible Crates
@@ -614,11 +618,11 @@ export default function TopDownShooterPage() {
           // Hit Bots / Player
           if (!hit && b.ownerIsPlayer) {
             for (const bot of aliveBots) {
-              if (dist(b.x, b.y, bot.x, bot.y) < bot.r) {
+              if (bot.hp > 0 && dist(b.x, b.y, bot.x, bot.y) < bot.r) {
                 hit = true;
                 const red = ARMOR_LEVELS[bot.armor].reduction;
                 const dmg = Math.round(b.damage * (1 - red));
-                bot.hp -= dmg;
+                bot.hp = Math.max(0, bot.hp - dmg);
                 spawnParticles(b.x, b.y, '#ef4444', 7, 130);
                 spawnText(bot.x, bot.y - 24, `-${dmg}`, '#fca5a5');
                 if (bot.hp <= 0) {
@@ -656,9 +660,9 @@ export default function TopDownShooterPage() {
             spawnParticles(g.x, g.y, '#fb923c', 26, 260);
             for (const bot of aliveBots) {
               const d = dist(g.x, g.y, bot.x, bot.y);
-              if (d < 150) {
-                bot.hp -= 95 * (1 - d / 160);
-                if (bot.hp <= 0) player.kills += 1;
+              if (bot.hp > 0 && d < 150) {
+                bot.hp = Math.max(0, bot.hp - 95 * (1 - d / 160));
+                if (bot.hp === 0) player.kills += 1;
               }
             }
             if (dist(g.x, g.y, player.x, player.y) < 130) {
@@ -1053,6 +1057,7 @@ export default function TopDownShooterPage() {
       <div className="shooter-mobile-sticks">
         <div
           className="stick-pad"
+          onPointerDown={(e) => e.currentTarget.setPointerCapture?.(e.pointerId)}
           onPointerMove={(e) => {
             if (e.buttons === 0 && e.pointerType === 'mouse') return;
             const r = e.currentTarget.getBoundingClientRect();
@@ -1060,13 +1065,24 @@ export default function TopDownShooterPage() {
             const dy = clamp((e.clientY - (r.top + r.height / 2)) / 36, -1, 1);
             actionsRef.current.setMoveStick(dx, dy);
           }}
-          onPointerUp={() => actionsRef.current.setMoveStick(0, 0)}
-          onPointerCancel={() => actionsRef.current.setMoveStick(0, 0)}
+          onPointerUp={(e) => {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }
+            actionsRef.current.setMoveStick(0, 0);
+          }}
+          onPointerCancel={(e) => {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }
+            actionsRef.current.setMoveStick(0, 0);
+          }}
         >
           MOVE
         </div>
         <div
           className="stick-pad aim"
+          onPointerDown={(e) => e.currentTarget.setPointerCapture?.(e.pointerId)}
           onPointerMove={(e) => {
             if (e.buttons === 0 && e.pointerType === 'mouse') return;
             const r = e.currentTarget.getBoundingClientRect();
@@ -1074,8 +1090,18 @@ export default function TopDownShooterPage() {
             const dy = clamp((e.clientY - (r.top + r.height / 2)) / 36, -1, 1);
             actionsRef.current.setAimStick(dx, dy, true);
           }}
-          onPointerUp={() => actionsRef.current.setAimStick(0, 0, false)}
-          onPointerCancel={() => actionsRef.current.setAimStick(0, 0, false)}
+          onPointerUp={(e) => {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }
+            actionsRef.current.setAimStick(0, 0, false);
+          }}
+          onPointerCancel={(e) => {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }
+            actionsRef.current.setAimStick(0, 0, false);
+          }}
         >
           AIM / FIRE
         </div>

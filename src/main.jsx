@@ -1,14 +1,17 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
-import TopDownShooterPage from './game/TopDownShooterPage';
+const App = lazy(() => import('./App'));
+const TopDownShooterPage = lazy(() => import('./game/TopDownShooterPage'));
 
+const normalizedPathname = window.location.pathname.replace(/\/+$/, '') || '/';
 const isGameRoute =
-  window.location.pathname === '/game' ||
+  (normalizedPathname === '/game' || normalizedPathname.startsWith('/game/')) ||
   window.location.hash === '#/game';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {isGameRoute ? <TopDownShooterPage /> : <App />}
+    <Suspense fallback={<div style={{ padding: 24, color: '#fff' }}>Loading world…</div>}>
+      {isGameRoute ? <TopDownShooterPage /> : <App />}
+    </Suspense>
   </StrictMode>
 );

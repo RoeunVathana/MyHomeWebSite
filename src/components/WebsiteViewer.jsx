@@ -40,6 +40,8 @@ export default function WebsiteViewer({ store, onClose }) {
           src={store.destination}
           title={store.title}
           className="website-frame"
+          loading="lazy"
+          referrerPolicy="strict-origin-when-cross-origin"
           allow="fullscreen; clipboard-read; clipboard-write"
         />
       </div>
