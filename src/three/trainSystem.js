@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addTrainCrew } from './driverFigure';
 
 function createStationSignTexture() {
   const canvas = document.createElement('canvas');
@@ -437,6 +438,7 @@ export function createTrainSystem() {
   const cars = [];
   for (let i = 0; i < 6; i += 1) {
     const car = createTrainCar(i === 0, mats);
+    addTrainCrew(car, i === 0, i === 0 ? 4.4 : 4.0, 1.48, i);
     trainGroup.add(car);
     cars.push(car);
   }

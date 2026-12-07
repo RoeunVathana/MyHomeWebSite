@@ -513,6 +513,7 @@ export function createPlayerController(scene, camera, controls) {
     const m = state.activeMount;
     if (!m) return;
     m.entity.isMounted = false;
+    if (m.entity.driver) m.entity.driver.visible = true;
     m.obj.rotation.z = 0;
     m.obj.rotation.x = 0;
     avatar.root.rotation.z = 0;
@@ -565,6 +566,7 @@ export function createPlayerController(scene, camera, controls) {
     if (!target) return;
     state.activeMount = target;
     target.entity.isMounted = true;
+    if (target.entity.driver) target.entity.driver.visible = false;
     state.facingYaw = target.obj.rotation.y;
     state.jumpOffset = 0;
     state.verticalVel = 0;

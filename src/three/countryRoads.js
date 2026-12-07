@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addVehicleDriver } from './driverFigure';
 
 function createAsphaltRoadTexture() {
   const w = 256;
@@ -829,11 +830,13 @@ export function createCountryRoads() {
   const cars = carSpecs.map((spec, i) => {
     const mesh = createCountryCar(spec.hex, carMats, spec.sport);
     root.add(mesh);
+    const driver = addVehicleDriver(mesh, 'car', i);
     const dir = i % 2 === 0 ? 1 : -1;
     const isHwy = i === 3;
     const baseSpd = !isHwy ? 0.14 + (i % 3) * 0.024 : 0.16;
     return {
       mesh,
+      driver,
       label: spec.label,
       icon: spec.sport ? '🏎️' : '🚗',
       mode: isHwy ? 'highway' : 'ring',
@@ -893,11 +896,13 @@ export function createCountryRoads() {
     { color: '#a855f7', label: 'East Turbo', sport: true, mode: 'east', progress: 1.38, speed: 0.18 },
     { color: '#22c55e', label: 'Safari Zoo Car', sport: false, mode: 'zoo', progress: 0.15, speed: 0.22 },
   ];
-  for (const spec of routeCarSpecs) {
+  routeCarSpecs.forEach((spec, ri) => {
     const mesh = createCountryCar(spec.color, carMats, spec.sport);
     root.add(mesh);
+    const driver = addVehicleDriver(mesh, 'car', ri + 4);
     cars.push({
       mesh,
+      driver,
       label: spec.label,
       icon: spec.sport ? '🏎️' : '🚗',
       mode: spec.mode,
@@ -909,7 +914,7 @@ export function createCountryRoads() {
       baseY: 0.24,
       isMounted: false,
     });
-  }
+  });
 
   // 4 Cruising BMW Moto GS 1250 motorcycles riding live on the Ring Road, Highway, West & East streets!
   const streetMotoSpecs = [
@@ -918,11 +923,13 @@ export function createCountryRoads() {
     { label: 'West Moto GS', mode: 'west', dir: 1, progress: 0.72, laneOffset: 0.85, speed: 0.2 },
     { label: 'East Moto GS', mode: 'east', dir: 1, progress: 0.85, laneOffset: 0.85, speed: 0.2 },
   ];
-  for (const spec of streetMotoSpecs) {
+  streetMotoSpecs.forEach((spec, mi) => {
     const mesh = createMotoGS(carMats);
     root.add(mesh);
+    const driver = addVehicleDriver(mesh, 'moto', mi + 1);
     cars.push({
       mesh,
+      driver,
       label: spec.label,
       icon: '🏍️',
       vehicleKind: 'moto',
@@ -935,7 +942,7 @@ export function createCountryRoads() {
       baseY: 0.18,
       isMounted: false,
     });
-  }
+  });
 
   return {
     group: root,
