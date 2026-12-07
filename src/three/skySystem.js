@@ -30,12 +30,12 @@ const SUNSET_GLOW = {
 };
 
 export const DAY_THEME = {
-  bg: new THREE.Color('#5ab4ff'),
-  fog: new THREE.Color('#dff3ff'),
-  fogDensity: 0.0032,
-  skyTop: new THREE.Color('#1e66e8'),
-  skyMid: new THREE.Color('#5ab4ff'),
-  skyHorizon: new THREE.Color('#eef9ff'),
+  bg: new THREE.Color('#3b9eff'),
+  fog: new THREE.Color('#cceaff'),
+  fogDensity: 0.0028,
+  skyTop: new THREE.Color('#0d5fd6'),
+  skyMid: new THREE.Color('#3b9eff'),
+  skyHorizon: new THREE.Color('#c8eaff'),
   cloudColor: new THREE.Color('#ffffff'),
   cloudEmissive: new THREE.Color('#e8f6ff'),
   hemiSky: new THREE.Color('#e8f6ff'),
@@ -50,7 +50,7 @@ export const DAY_THEME = {
 };
 
 const SNOW_NIGHT_TINT = new THREE.Color('#223b66');
-const SNOW_DAY_TINT = new THREE.Color('#b6d2ec');
+const SNOW_DAY_TINT = new THREE.Color('#7db4e8');
 const SNOW_CLOUD_NIGHT = new THREE.Color('#b6d0f2');
 const SNOW_CLOUD_DAY = new THREE.Color('#f5faff');
 
@@ -100,14 +100,15 @@ function createSunGlowTexture() {
     size / 2,
     size / 2
   );
-  grad.addColorStop(0, 'rgba(255, 253, 235, 1)');
-  grad.addColorStop(0.2, 'rgba(254, 240, 138, 0.92)');
-  grad.addColorStop(0.45, 'rgba(251, 191, 36, 0.38)');
-  grad.addColorStop(0.75, 'rgba(251, 146, 60, 0.12)');
-  grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+  grad.addColorStop(0, 'rgba(255, 245, 157, 1)');
+  grad.addColorStop(0.24, 'rgba(253, 224, 71, 0.95)');
+  grad.addColorStop(0.5, 'rgba(251, 146, 60, 0.5)');
+  grad.addColorStop(0.78, 'rgba(249, 115, 22, 0.16)');
+  grad.addColorStop(1, 'rgba(249, 115, 22, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
 }
@@ -129,15 +130,15 @@ function createSunRaysTexture() {
     ctx.save();
     ctx.rotate(angle);
     const grad = ctx.createLinearGradient(0, 0, size * 0.48, 0);
-    grad.addColorStop(0, 'rgba(255, 248, 210, 0.55)');
-    grad.addColorStop(0.45, 'rgba(253, 224, 71, 0.22)');
-    grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    grad.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+    grad.addColorStop(0.45, 'rgba(250, 204, 21, 0.42)');
+    grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(0, -4);
+    ctx.moveTo(0, -4.5);
     ctx.lineTo(size * 0.48, -14);
     ctx.lineTo(size * 0.48, 14);
-    ctx.lineTo(0, 4);
+    ctx.lineTo(0, 4.5);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -145,6 +146,7 @@ function createSunRaysTexture() {
   ctx.restore();
 
   const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
 }
@@ -205,37 +207,39 @@ export function createSkyAndWeatherSystem(scene) {
   skyDome.renderOrder = -10;
   scene.add(skyDome);
 
-  // 2. Radiant Golden Sun + Rotating Sunbeams
+  // 2. Radiant Golden Sun + Rotating Sunbeams (toneMapped: false for vivid yellow-gold)
   const sunGroup = new THREE.Group();
   sunGroup.name = 'AnimatedSun';
   const sunCore = new THREE.Mesh(
-    new THREE.SphereGeometry(3.0, 28, 28),
-    new THREE.MeshBasicMaterial({ color: '#fffef2', fog: false })
+    new THREE.SphereGeometry(2.85, 28, 28),
+    new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      fog: false,
+      toneMapped: false,
+    })
   );
   const sunHaloMat = new THREE.SpriteMaterial({
     map: createSunGlowTexture(),
-    color: '#fde047',
     transparent: true,
     opacity: 0.95,
-    blending: THREE.AdditiveBlending,
     depthWrite: false,
     fog: false,
+    toneMapped: false,
   });
   const sunHalo = new THREE.Sprite(sunHaloMat);
-  sunHalo.scale.set(24, 24, 1);
+  sunHalo.scale.set(22, 22, 1);
 
   const sunRaysMat = new THREE.SpriteMaterial({
     map: createSunRaysTexture(),
-    color: '#fef08a',
     transparent: true,
-    opacity: 0.65,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.85,
     depthWrite: false,
     fog: false,
+    toneMapped: false,
   });
   const sunRays = new THREE.Sprite(sunRaysMat);
-  sunRays.scale.set(32, 32, 1);
-  sunGroup.add(sunCore, sunHalo, sunRays);
+  sunRays.scale.set(30, 30, 1);
+  sunGroup.add(sunRays, sunHalo, sunCore);
   scene.add(sunGroup);
 
   // 3. Ambient Floating Stardust
@@ -364,17 +368,17 @@ export function createSkyAndWeatherSystem(scene) {
       skyDome.material.uniforms.uSunsetBand.value = sunsetWeight;
 
       const sunArc = d * Math.PI * 0.54;
-      const sunX = THREE.MathUtils.lerp(-24, -8.5, d);
-      const sunY = -7 + Math.sin(sunArc) * 30.5;
+      const sunX = THREE.MathUtils.lerp(-22, -7.5, d);
+      const sunY = -7 + Math.sin(sunArc) * 28.5;
       const sunZ = -52;
       sunGroup.position.set(sunX, sunY, sunZ);
       sunGroup.visible = d > 0.02;
-      const haloScale = 23 + Math.sin(t * 2.0) * 1.6;
+      const haloScale = 21 + Math.sin(t * 2.0) * 1.4;
       sunHalo.scale.set(haloScale, haloScale, 1);
-      sunHaloMat.opacity = THREE.MathUtils.clamp(d * 1.25, 0, 0.95);
-      sunRaysMat.rotation = t * 0.12;
-      sunRaysMat.opacity = THREE.MathUtils.clamp(d * 0.72, 0, 0.68);
-      const rayScale = 31 + Math.sin(t * 1.4) * 2.2;
+      sunHaloMat.opacity = THREE.MathUtils.clamp(d * 1.2, 0, 0.95);
+      sunRaysMat.rotation = t * 0.14;
+      sunRaysMat.opacity = THREE.MathUtils.clamp(d * 0.9, 0, 0.82);
+      const rayScale = 29 + Math.sin(t * 1.4) * 2.0;
       sunRays.scale.set(rayScale, rayScale, 1);
 
       scratchSunDir.set(sunX, Math.max(sunY, 0.5), sunZ).normalize();

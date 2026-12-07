@@ -111,17 +111,17 @@ export function createBackyardItems(stores) {
       metalness: 0.4,
     });
 
-    // Top & bottom rear neon light trim bars
+    // Top & bottom rear neon light trim bars (placed cleanly outside BackWall at z = -1.58)
     const topBar = new THREE.Mesh(
       new THREE.BoxGeometry(3.55, 0.065, 0.08),
       storeGlow
     );
-    topBar.position.set(cx, 3.22, -1.45);
+    topBar.position.set(cx, 3.22, -1.58);
     const sideBarL = new THREE.Mesh(
       new THREE.BoxGeometry(0.06, 2.5, 0.08),
       storeGlow
     );
-    sideBarL.position.set(cx - 1.75, 1.95, -1.45);
+    sideBarL.position.set(cx - 1.75, 1.95, -1.58);
     const sideBarR = sideBarL.clone();
     sideBarR.position.x = cx + 1.75;
     root.add(topBar, sideBarL, sideBarR);
@@ -131,17 +131,17 @@ export function createBackyardItems(stores) {
       new THREE.BoxGeometry(1.5, 0.72, 0.08),
       darkMetal
     );
-    winFrame.position.set(cx - 0.52, 2.28, -1.44);
+    winFrame.position.set(cx - 0.52, 2.28, -1.58);
     const winGlass = new THREE.Mesh(
       new THREE.BoxGeometry(1.36, 0.58, 0.095),
       softWindowMat
     );
-    winGlass.position.set(cx - 0.52, 2.28, -1.445);
+    winGlass.position.set(cx - 0.52, 2.28, -1.595);
     root.add(winFrame, winGlass);
 
     // AC / Server Cooling Unit with animated spinning fan blades
     const unit = new THREE.Group();
-    unit.position.set(cx - 1.05, 0.58, -1.66);
+    unit.position.set(cx - 1.05, 0.62, -1.8);
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.68, 0.42), darkMetal);
     const fanRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.21, 0.024, 10, 24),
@@ -178,20 +178,20 @@ export function createBackyardItems(stores) {
       new THREE.BoxGeometry(0.92, 1.72, 0.08),
       slateMat
     );
-    backDoor.position.set(cx + 0.86, 1.08, -1.44);
+    backDoor.position.set(cx + 0.86, 1.08, -1.58);
     const backDoorTrim = new THREE.Mesh(
       new THREE.BoxGeometry(0.98, 0.055, 0.1),
       storeGlow
     );
-    backDoorTrim.position.set(cx + 0.86, 1.96, -1.45);
+    backDoorTrim.position.set(cx + 0.86, 1.96, -1.59);
     root.add(backDoor, backDoorTrim);
   }
 
-  // 2. Elevated Center Cyber-Garden Energy Fountain Plaza (x = 0, z = -4.9)
+  // 2. Elevated Center Cyber-Garden Energy Fountain Plaza (cleanly above sloped grass)
   const plaza = new THREE.Group();
-  plaza.position.set(0, 0, -4.9);
-  const deckTopY = 0.58;
-  plaza.add(createElevatedDeck(2.55, deckTopY, slateMat, lightTrimMat, cyanGlow));
+  plaza.position.set(0, 0, -4.55);
+  const deckTopY = 0.92;
+  plaza.add(createElevatedDeck(2.25, deckTopY, slateMat, lightTrimMat, cyanGlow));
 
   // Fountain Basin + Glowing Water Pool
   const basin = new THREE.Mesh(
@@ -272,7 +272,7 @@ export function createBackyardItems(stores) {
   });
 
   // Two sleek glowing benches flanking the fountain
-  [-1.78, 1.78].forEach((bx) => {
+  [-1.58, 1.58].forEach((bx) => {
     const bench = new THREE.Group();
     bench.position.set(bx, deckTopY + 0.1, 0.12);
     bench.rotation.y = bx < 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -297,17 +297,32 @@ export function createBackyardItems(stores) {
     plaza.add(bench);
   });
 
-  plaza.add(basin, waterDisc, crystalCore, dropletsGroup);
+  // Pulsing holographic energy wave ring rising from the fountain
+  const pulseRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.9, 0.025, 10, 36),
+    cyanGlow
+  );
+  pulseRing.rotation.x = Math.PI / 2;
+  pulseRing.position.y = deckTopY + 0.52;
+  animated.push({
+    obj: pulseRing,
+    baseY: deckTopY + 0.52,
+    pulseRise: 1.55,
+    pulseSpeed: 0.75,
+    phase: 0,
+  });
+
+  plaza.add(basin, waterDisc, crystalCore, dropletsGroup, pulseRing);
   root.add(plaza);
 
   // 3. Sleek Levitating Cyber Hover-Car (behind Tyushop, elevated cleanly above grass)
   const carPad = new THREE.Group();
-  carPad.position.set(-7.1, 0, -4.5);
-  carPad.add(createElevatedDeck(1.75, 0.54, slateMat, lightTrimMat, limeGlow));
+  carPad.position.set(-7.1, 0, -4.35);
+  carPad.add(createElevatedDeck(1.68, 0.82, slateMat, lightTrimMat, limeGlow));
   root.add(carPad);
 
   const hoverCar = new THREE.Group();
-  hoverCar.position.set(-7.1, 1.12, -4.5);
+  hoverCar.position.set(-7.1, 1.4, -4.35);
   hoverCar.rotation.y = 0.38;
 
   const chassis = new THREE.Mesh(
@@ -385,10 +400,10 @@ export function createBackyardItems(stores) {
 
   // 4. Elevated Holo-Prism Lounge Stage with 3 Orbiting Crystal Satellites (behind ToolYoutubeAI)
   const lounge = new THREE.Group();
-  lounge.position.set(7.1, 0, -4.5);
-  const loungeTopY = 0.54;
+  lounge.position.set(7.1, 0, -4.1);
+  const loungeTopY = 1.12;
   lounge.add(
-    createElevatedDeck(1.78, loungeTopY, slateMat, lightTrimMat, purpleGlow)
+    createElevatedDeck(1.65, loungeTopY, slateMat, lightTrimMat, purpleGlow)
   );
 
   const holoStand = new THREE.Mesh(
@@ -433,7 +448,22 @@ export function createBackyardItems(stores) {
     phase: 0.7,
   });
 
-  lounge.add(holoStand, holoGem, satellites);
+  // Pulsing purple holographic ring rising around the prism
+  const loungePulse = new THREE.Mesh(
+    new THREE.TorusGeometry(0.75, 0.024, 10, 32),
+    purpleGlow
+  );
+  loungePulse.rotation.x = Math.PI / 2;
+  loungePulse.position.y = loungeTopY + 0.45;
+  animated.push({
+    obj: loungePulse,
+    baseY: loungeTopY + 0.45,
+    pulseRise: 1.5,
+    pulseSpeed: 0.8,
+    phase: 0.45,
+  });
+
+  lounge.add(holoStand, holoGem, satellites, loungePulse);
   root.add(lounge);
 
   // 5. Twin Gyroscopic Energy Pylons (elevated cleanly on bases)

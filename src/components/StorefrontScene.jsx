@@ -15,6 +15,7 @@ import {
 import { createStoreDoors, updateStoreDoors } from '../three/storeDoors';
 import { createStoreInteriors } from '../three/storeInteriors';
 import { createBackyardItems } from '../three/backyardItems';
+import { createFrontyardItems } from '../three/frontyardItems';
 import { collectPeople, updatePeople } from '../three/peopleAnimator';
 import {
   createCameraController,
@@ -196,6 +197,8 @@ export default function StorefrontScene({
     scene.add(interiors.group);
     const backyard = createBackyardItems(STORE_LIST);
     scene.add(backyard.group);
+    const frontyard = createFrontyardItems();
+    scene.add(frontyard.group);
     const cameraController = createCameraController(camera, controls, initialFov);
 
     const glbNodes = {
@@ -342,8 +345,16 @@ export default function StorefrontScene({
           return;
         }
 
+        const LEGACY_INTERIOR_PROP_RE =
+          /^(IT_(Cam|ChatBubble|ChatDot|CloudIcon|DB|Laptop1|Mic|PCTower|Router|ServerRack|USB|YTCard)|Prop_AI|Pin[BLRT])/;
+
         loadedModel = gltf.scene;
         loadedModel.traverse((obj) => {
+          if (LEGACY_INTERIOR_PROP_RE.test(obj.name || '')) {
+            obj.visible = false;
+            return;
+          }
+
           if (obj.isMesh) {
             obj.castShadow = true;
             obj.receiveShadow = true;
@@ -533,8 +544,13 @@ export default function StorefrontScene({
         item.obj.rotation.y = t * item.spin + item.phase;
       }
 
-      for (const b of backyard.animated) {
-        if (b.bobAmp) {
+      for (const b of [...backyard.animated, ...frontyard.animated]) {
+        if (b.pulseRise) {
+          const p = ((t * b.pulseSpeed + b.phase) % 1 + 1) % 1;
+          b.obj.position.y = b.baseY + p * b.pulseRise;
+          const sc = 0.55 + p * 0.95;
+          b.obj.scale.set(sc, sc, 1);
+        } else if (b.bobAmp) {
           b.obj.position.y =
             b.baseY + Math.sin(t * b.bobSpeed + b.phase) * b.bobAmp;
         }

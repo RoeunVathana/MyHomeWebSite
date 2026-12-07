@@ -480,17 +480,13 @@ export function createStoreInteriors(stores, clickableStores) {
       silverMetal,
       accentGlow
     );
-    computer.position.set(cx - 0.08, counterTopY, -0.14);
+    computer.position.set(cx - 0.14, counterTopY, -0.18);
     storeGroup.add(computer);
 
-    // === STORE-THEMED SIDE DISPLAYS ===
+    // === STORE-THEMED SIDE DISPLAYS (positioned cleanly on left & right of counter) ===
     if (store.key === 'game') {
-      const leftPed = createPedestal(darkMetal, accentGlow);
-      leftPed.position.set(cx - 1.32, floorY, 0.24);
-      storeGroup.add(leftPed);
-
       const pc = new THREE.Group();
-      pc.position.set(cx - 1.32, floorY + 0.88, 0.24);
+      pc.position.set(cx - 1.32, counterTopY + 0.3, -0.14);
       const pcCase = new THREE.Mesh(
         new THREE.BoxGeometry(0.3, 0.58, 0.4),
         darkMetal
@@ -506,12 +502,8 @@ export function createStoreInteriors(stores, clickableStores) {
       }
       storeGroup.add(pc);
 
-      const rightPed = createPedestal(darkMetal, accentGlow);
-      rightPed.position.set(cx + 1.32, floorY, 0.24);
-      storeGroup.add(rightPed);
-
       const pad = new THREE.Group();
-      pad.position.set(cx + 1.32, floorY + 0.92, 0.24);
+      pad.position.set(cx + 1.32, counterTopY + 0.32, -0.12);
       const padBody = new THREE.Mesh(
         new THREE.BoxGeometry(0.44, 0.19, 0.1),
         darkMetal
@@ -534,10 +526,6 @@ export function createStoreInteriors(stores, clickableStores) {
       storeGroup.add(pad);
       animatedItems.push({ obj: pad, baseY: pad.position.y, spin: 0.9, phase: 0.4 });
     } else if (store.key === 'digital') {
-      const leftPed = createPedestal(darkMetal, accentGlow);
-      leftPed.position.set(cx - 1.32, floorY, 0.24);
-      storeGroup.add(leftPed);
-
       ['#38bdf8', '#818cf8', '#22d3ee'].forEach((hex, idx) => {
         const book = new THREE.Mesh(
           new THREE.BoxGeometry(0.4 - idx * 0.03, 0.07, 0.28),
@@ -547,13 +535,13 @@ export function createStoreInteriors(stores, clickableStores) {
             metalness: 0.15,
           })
         );
-        book.position.set(cx - 1.32, floorY + 0.6 + idx * 0.074, 0.24);
+        book.position.set(cx - 1.32, counterTopY + 0.04 + idx * 0.074, -0.14);
         book.rotation.y = (idx - 1) * 0.18;
         storeGroup.add(book);
       });
 
       const cap = new THREE.Group();
-      cap.position.set(cx - 1.32, floorY + 1.0, 0.24);
+      cap.position.set(cx - 1.32, counterTopY + 0.46, -0.14);
       const board = new THREE.Mesh(
         new THREE.BoxGeometry(0.38, 0.028, 0.38),
         darkMetal
@@ -573,12 +561,8 @@ export function createStoreInteriors(stores, clickableStores) {
       storeGroup.add(cap);
       animatedItems.push({ obj: cap, baseY: cap.position.y, spin: 0.7, phase: 1.2 });
 
-      const rightPed = createPedestal(darkMetal, accentGlow);
-      rightPed.position.set(cx + 1.32, floorY, 0.24);
-      storeGroup.add(rightPed);
-
       const globe = new THREE.Group();
-      globe.position.set(cx + 1.32, floorY + 0.94, 0.24);
+      globe.position.set(cx + 1.32, counterTopY + 0.38, -0.14);
       const sphere = new THREE.Mesh(
         new THREE.IcosahedronGeometry(0.19, 1),
         softGlow
@@ -597,12 +581,8 @@ export function createStoreInteriors(stores, clickableStores) {
         phase: 2.1,
       });
     } else if (store.key === 'reseller') {
-      const leftPed = createPedestal(darkMetal, accentGlow);
-      leftPed.position.set(cx - 1.32, floorY, 0.24);
-      storeGroup.add(leftPed);
-
       const bubbles = new THREE.Group();
-      bubbles.position.set(cx - 1.32, floorY + 0.94, 0.24);
+      bubbles.position.set(cx - 1.32, counterTopY + 0.38, -0.14);
       const b1 = new THREE.Mesh(
         new THREE.BoxGeometry(0.4, 0.2, 0.09),
         accentGlow
@@ -622,12 +602,8 @@ export function createStoreInteriors(stores, clickableStores) {
         phase: 2.8,
       });
 
-      const rightPed = createPedestal(darkMetal, accentGlow);
-      rightPed.position.set(cx + 1.32, floorY, 0.24);
-      storeGroup.add(rightPed);
-
       const core = new THREE.Group();
-      core.position.set(cx + 1.32, floorY + 0.96, 0.24);
+      core.position.set(cx + 1.32, counterTopY + 0.4, -0.14);
       const octa = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.17, 0),
         accentGlow
@@ -647,31 +623,27 @@ export function createStoreInteriors(stores, clickableStores) {
       animatedItems.push({ obj: core, baseY: core.position.y, spin: 1.2, phase: 0.9 });
     } else if (store.key === 'youtube') {
       const tripod = new THREE.Group();
-      tripod.position.set(cx - 1.32, floorY, 0.24);
+      tripod.position.set(cx - 1.32, counterTopY, -0.14);
       const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.02, 0.028, 1.0, 12),
+        new THREE.CylinderGeometry(0.018, 0.024, 0.56, 12),
         darkMetal
       );
-      pole.position.y = 0.5;
+      pole.position.y = 0.28;
       const baseFoot = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.2, 0.24, 0.05, 16),
+        new THREE.CylinderGeometry(0.16, 0.2, 0.04, 16),
         darkMetal
       );
-      baseFoot.position.y = 0.025;
+      baseFoot.position.y = 0.02;
       const ringLight = new THREE.Mesh(
-        new THREE.TorusGeometry(0.24, 0.028, 12, 28),
+        new THREE.TorusGeometry(0.22, 0.026, 12, 28),
         softGlow
       );
-      ringLight.position.y = 1.18;
+      ringLight.position.y = 0.72;
       tripod.add(pole, baseFoot, ringLight);
       storeGroup.add(tripod);
 
-      const rightPed = createPedestal(darkMetal, accentGlow);
-      rightPed.position.set(cx + 1.32, floorY, 0.24);
-      storeGroup.add(rightPed);
-
       const cam = new THREE.Group();
-      cam.position.set(cx + 1.32, floorY + 0.92, 0.24);
+      cam.position.set(cx + 1.32, counterTopY + 0.34, -0.14);
       const camBody = new THREE.Mesh(
         new THREE.BoxGeometry(0.36, 0.22, 0.26),
         darkMetal
