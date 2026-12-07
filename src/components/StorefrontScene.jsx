@@ -14,6 +14,8 @@ import {
 } from '../three/skySystem';
 import { createStoreDoors, updateStoreDoors } from '../three/storeDoors';
 import { createStoreInteriors } from '../three/storeInteriors';
+import { createBackyardItems } from '../three/backyardItems';
+import { collectPeople, updatePeople } from '../three/peopleAnimator';
 import {
   createCameraController,
   getResponsiveFov,
@@ -192,6 +194,8 @@ export default function StorefrontScene({
     scene.add(doors.group);
     const interiors = createStoreInteriors(STORE_LIST, clickableStores);
     scene.add(interiors.group);
+    const backyard = createBackyardItems(STORE_LIST);
+    scene.add(backyard.group);
     const cameraController = createCameraController(camera, controls, initialFov);
 
     const glbNodes = {
@@ -201,6 +205,7 @@ export default function StorefrontScene({
       auroras: [],
       clouds: [],
       shootingStars: [],
+      people: [],
       moon: null,
       moonBasePos: new THREE.Vector3(),
       stars: null,
@@ -477,6 +482,7 @@ export default function StorefrontScene({
           }
         });
 
+        glbNodes.people = collectPeople(loadedModel);
         scene.add(loadedModel);
         propsRef.current.onLoadComplete?.();
       },
@@ -526,6 +532,24 @@ export default function StorefrontScene({
         item.obj.position.y = item.baseY + Math.sin(t * 1.9 + item.phase) * 0.06;
         item.obj.rotation.y = t * item.spin + item.phase;
       }
+
+      for (const b of backyard.animated) {
+        if (b.bobAmp) {
+          b.obj.position.y =
+            b.baseY + Math.sin(t * b.bobSpeed + b.phase) * b.bobAmp;
+        }
+        if (b.spinX) b.obj.rotation.x = t * b.spinX + b.phase;
+        if (b.spinY) b.obj.rotation.y = t * b.spinY + b.phase;
+        if (b.spinZ) b.obj.rotation.z = t * b.spinZ + b.phase;
+        if (b.tiltX) b.obj.rotation.x = Math.sin(t * 1.4 + b.phase) * b.tiltX;
+        if (b.tiltZ) b.obj.rotation.z = Math.cos(t * 1.7 + b.phase) * b.tiltZ;
+      }
+
+      updatePeople(glbNodes.people, {
+        t,
+        openDoorKey: state.openDoorKey,
+        hoveredStoreKey: state.hoveredStoreKey,
+      });
 
       const { proximityKey, proximityOpen } = cameraController.update({
         dt,
