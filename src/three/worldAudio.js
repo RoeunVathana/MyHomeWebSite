@@ -241,30 +241,152 @@ export function createWorldAudio() {
       stopCarEngine();
     },
 
-    playShotgun(isDragon = false) {
+    playWeaponFire(weaponId = 'shotgun', isDragon = false) {
       if (muted) return;
       if (isDragon) {
-        // Dragon Fire Breath whoosh!
         playNoiseBurst(0.45, 580, 0.2, 0.7);
         playDragonRoar();
         return;
       }
-      // Punchy Shotgun Boom
+      const c = ensureContext();
+      if (!c) return;
+      const now = c.currentTime;
+
+      const tone = (type, fStart, fEnd, dur, vol, delay = 0) => {
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(fStart, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), now + delay + dur);
+        g.gain.setValueAtTime(vol, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.connect(g);
+        g.connect(c.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.01);
+      };
+
+      if (weaponId === 'pistol') {
+        tone('triangle', 320, 65, 0.09, 0.2);
+        playNoiseBurst(0.08, 1850, 0.16, 1.3);
+      } else if (weaponId === 'assault') {
+        tone('sawtooth', 220, 52, 0.1, 0.17);
+        playNoiseBurst(0.11, 1350, 0.18, 1.0);
+      } else if (weaponId === 'smg') {
+        tone('square', 280, 75, 0.065, 0.13);
+        playNoiseBurst(0.065, 2100, 0.14, 1.4);
+      } else if (weaponId === 'precision') {
+        tone('sawtooth', 480, 42, 0.26, 0.24);
+        tone('sine', 1600, 320, 0.18, 0.11, 0.01);
+        playNoiseBurst(0.24, 1100, 0.24, 0.8);
+      } else if (weaponId === 'laser') {
+        tone('sawtooth', 1480, 260, 0.15, 0.15);
+        tone('sine', 2200, 520, 0.12, 0.1);
+        playNoiseBurst(0.09, 3200, 0.08, 2.0);
+      } else if (weaponId === 'energy') {
+        tone('sawtooth', 190, 34, 0.3, 0.26);
+        tone('sine', 720, 140, 0.24, 0.15);
+        playNoiseBurst(0.22, 680, 0.2, 0.7);
+      } else {
+        // Punchy Shotgun Boom + crisp pump crack
+        tone('triangle', 175, 34, 0.2, 0.28);
+        playNoiseBurst(0.18, 920, 0.22, 0.85);
+        tone('square', 620, 240, 0.04, 0.06, 0.19);
+      }
+    },
+
+    playShotgun(isDragon = false) {
+      this.playWeaponFire('shotgun', isDragon);
+    },
+
+    playReload(weaponId = 'assault', duration = 1.05) {
+      if (muted) return;
+      const c = ensureContext();
+      if (!c) return;
+      const now = c.currentTime;
+      const d = Math.max(0.65, Math.min(2.0, Number(duration) || 1.05));
+
+      const mechClick = (delay, fStart, fEnd, dur, vol, noiseFreq) => {
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(fStart, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), now + delay + dur);
+        g.gain.setValueAtTime(vol, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.connect(g);
+        g.connect(c.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.01);
+
+        if (noiseBuffer && noiseFreq) {
+          const src = c.createBufferSource();
+          src.buffer = noiseBuffer;
+          const filter = c.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(noiseFreq, now + delay);
+          filter.Q.value = 2.4;
+          const ng = c.createGain();
+          ng.gain.setValueAtTime(vol * 0.85, now + delay);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+          src.connect(filter);
+          filter.connect(ng);
+          ng.connect(c.destination);
+          src.start(now + delay);
+          src.stop(now + delay + dur + 0.01);
+        }
+      };
+
+      if (weaponId === 'laser' || weaponId === 'energy') {
+        // Sci-fi energy cell eject + power-up recharge hum
+        mechClick(0.02, 420, 180, 0.08, 0.14, 1800);
+        mechClick(d * 0.45, 220, 680, 0.22, 0.13, 1200);
+        mechClick(d * 0.84, 680, 1280, 0.12, 0.12, 2600);
+      } else {
+        // 1. Mag out click-slide
+        mechClick(0.02, 520, 210, 0.08, 0.16, 2200);
+        // 2. Fresh mag lock-in snap
+        mechClick(d * 0.46, 240, 480, 0.09, 0.18, 1600);
+        // 3. Metallic bolt rack (chk-chk!)
+        mechClick(d * 0.78, 760, 420, 0.06, 0.15, 2800);
+        mechClick(d * 0.88, 940, 560, 0.07, 0.17, 3200);
+      }
+    },
+
+    playEmptyClick() {
+      if (muted) return;
       const c = ensureContext();
       if (!c) return;
       const now = c.currentTime;
       const osc = c.createOscillator();
-      const gain = c.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(160, now);
-      osc.frequency.exponentialRampToValueAtTime(36, now + 0.18);
-      gain.gain.setValueAtTime(0.24, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-      osc.connect(gain);
-      gain.connect(c.destination);
+      const g = c.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.035);
+      g.gain.setValueAtTime(0.09, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      osc.connect(g);
+      g.connect(c.destination);
       osc.start(now);
-      osc.stop(now + 0.21);
-      playNoiseBurst(0.16, 950, 0.18, 0.9);
+      osc.stop(now + 0.045);
+    },
+
+    playWeaponSwitch() {
+      if (muted) return;
+      const c = ensureContext();
+      if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(780, now + 0.06);
+      g.gain.setValueAtTime(0.1, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(g);
+      g.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + 0.075);
     },
 
     playHit() {

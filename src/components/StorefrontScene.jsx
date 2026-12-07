@@ -51,6 +51,7 @@ import { createWorldAudio } from '../three/worldAudio';
 import { collectPeople, updatePeople } from '../three/peopleAnimator';
 import { createPlayerController } from '../three/playerController';
 import { createOpenWorldBattle } from '../three/openWorldBattle';
+import { createBattlePortal } from '../three/battlePortal';
 import { createWorldMapSystem } from '../three/worldMapSystem';
 import {
   createCameraController,
@@ -76,6 +77,9 @@ export default function StorefrontScene({
   onCombatStatsChange,
   onBattleUpdate,
   onBattleResult,
+  onBattleSaveChange,
+  onNearPortalChange,
+  onOpenBattlePortal,
   onMapChange,
   onMapStatsChange,
   onScrollEnterStore,
@@ -102,6 +106,9 @@ export default function StorefrontScene({
     onCombatStatsChange,
     onBattleUpdate,
     onBattleResult,
+    onBattleSaveChange,
+    onNearPortalChange,
+    onOpenBattlePortal,
     onMapChange,
     onMapStatsChange,
     onScrollEnterStore,
@@ -128,6 +135,9 @@ export default function StorefrontScene({
       onCombatStatsChange,
       onBattleUpdate,
       onBattleResult,
+      onBattleSaveChange,
+      onNearPortalChange,
+      onOpenBattlePortal,
       onMapChange,
       onMapStatsChange,
       onScrollEnterStore,
@@ -150,10 +160,13 @@ export default function StorefrontScene({
       engine.battleSystem?.setCallbacks({
         onUpdate: onBattleUpdate,
         onResult: onBattleResult,
+        onSaveChange: onBattleSaveChange,
       });
       engine.mapSystem?.setCallbacks({ onMapChange, onMapStatsChange });
       engine.battleSystem?.setDifficulty(battleDifficulty);
-      engine.battleSystem?.setActive(Boolean(isBattleActive));
+      if (!isBattleActive) {
+        engine.battleSystem?.setActive(false);
+      }
     }
   }, [
     isNight,
@@ -171,6 +184,9 @@ export default function StorefrontScene({
     onCombatStatsChange,
     onBattleUpdate,
     onBattleResult,
+    onBattleSaveChange,
+    onNearPortalChange,
+    onOpenBattlePortal,
     onMapChange,
     onMapStatsChange,
     onScrollEnterStore,
@@ -314,10 +330,22 @@ export default function StorefrontScene({
       onMapChange: propsRef.current.onMapChange,
       onMapStatsChange: propsRef.current.onMapStatsChange,
     });
+    const battlePortal = createBattlePortal(clickableStores);
+    scene.add(battlePortal.group);
     const battleSystem = createOpenWorldBattle(scene, camera, playerController, worldAudio);
     battleSystem.setCallbacks({
       onUpdate: propsRef.current.onBattleUpdate,
       onResult: propsRef.current.onBattleResult,
+      onSaveChange: propsRef.current.onBattleSaveChange,
+    });
+    propsRef.current.onBattleSaveChange?.(battleSystem.getSaveData());
+    let isPlayerNearPortal = false;
+    playerController.setPortalInteractHandler?.(() => {
+      if (isPlayerNearPortal && !propsRef.current.isBattleActive) {
+        propsRef.current.onOpenBattlePortal?.();
+        return true;
+      }
+      return false;
     });
     worldAudio.setMuted(Boolean(propsRef.current.isMuted));
     playerController.setAudio(worldAudio);
@@ -336,11 +364,17 @@ export default function StorefrontScene({
         reload: () => playerController.reload?.(),
         toggleMount: () => playerController.toggleMount(),
         startBattle: () => battleSystem.start({ difficulty: propsRef.current.battleDifficulty }),
+        deployBattle: (opts) => battleSystem.start(opts),
         restartBattle: () => battleSystem.restart(),
         nextBattleStage: () => battleSystem.nextStage(),
         toggleBattlePause: () => battleSystem.togglePause?.(),
         setBattleDifficulty: (key) => battleSystem.setDifficulty(key),
         stopBattle: () => battleSystem.setActive(false),
+        equipWeapon: (weaponId) => battleSystem.equipWeapon(weaponId),
+        buyOrUpgradeWeapon: (weaponId) => battleSystem.buyOrUpgradeWeapon(weaponId),
+        buyOrEquipSkin: (skinId) => battleSystem.buyOrEquipSkin(skinId),
+        toggleCameraMode: () => playerController.toggleCameraMode?.(),
+        getBattleSave: () => battleSystem.getSaveData(),
         teleportMap: (mapId) => mapSystem.teleportToMap(mapId),
         mineBlock: () => mapSystem.mineNearbyBlock(),
         placeBlock: () => mapSystem.placeNearbyBlock(),
@@ -399,6 +433,7 @@ export default function StorefrontScene({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
+    let lastMouseClient = null;
     let lastHoverCheck = 0;
 
     const updatePointer = (event) => {
@@ -413,6 +448,23 @@ export default function StorefrontScene({
       if (propsRef.current.isPlayMode) {
         if (!updatePointer(event)) return;
         renderer.domElement.style.cursor = 'crosshair';
+        if (event.pointerType === 'mouse' && !propsRef.current.isWebsiteOpen) {
+          const isPointerLocked = document.pointerLockElement === renderer.domElement;
+          let dx = 0;
+          let dy = 0;
+          if (isPointerLocked) {
+            dx = event.movementX || 0;
+            dy = event.movementY || 0;
+          } else if (lastMouseClient) {
+            dx = event.clientX - lastMouseClient.x;
+            dy = event.clientY - lastMouseClient.y;
+          }
+          lastMouseClient = { x: event.clientX, y: event.clientY };
+          // Rotate player & camera smoothly on mouse move (skip when OrbitControls is already handling left-drag)
+          if (isPointerLocked || event.buttons === 0) {
+            playerController.rotateByMouseDelta?.(dx, dy);
+          }
+        }
         playerController.setMouseAim(pointer.x, pointer.y);
         return;
       }
@@ -435,6 +487,7 @@ export default function StorefrontScene({
     };
 
     const handlePointerLeave = () => {
+      lastMouseClient = null;
       if (propsRef.current.isPlayMode) {
         playerController.clearMouseAim();
       }
@@ -468,8 +521,12 @@ export default function StorefrontScene({
       }
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(clickableStores, false);
-      if (hits.length > 0 && hits[0].object.userData.storeKey) {
-        propsRef.current.onClickStoreMesh?.(hits[0].object.userData.storeKey);
+      if (hits.length > 0) {
+        if (hits[0].object.userData.portalAction === 'battle-arena') {
+          propsRef.current.onOpenBattlePortal?.();
+        } else if (hits[0].object.userData.storeKey) {
+          propsRef.current.onClickStoreMesh?.(hits[0].object.userData.storeKey);
+        }
       }
     };
 
@@ -723,6 +780,7 @@ export default function StorefrontScene({
         snapCountryRoadsToGround(countryRoads, sampleHeightFast);
         snapZooToGround(zooPark, sampleHeightFast);
         snapTrainSystemToGround(trainSystem, sampleHeightFast);
+        battlePortal.snapToGround(sampleHeightFast);
         cameraController.setHeightSampler(sampleHeightFast);
         playerController.setHeightSampler(sampleMapHeight);
         battleSystem.setGroundSampler(sampleMapHeight);
@@ -921,8 +979,26 @@ export default function StorefrontScene({
         proximityOpen = res.proximityOpen;
       }
 
-      if (propsRef.current.isBattleActive) {
+      const portalPlayerPos = propsRef.current.isPlayMode
+        ? playerController.getAvatarPosition?.()
+        : null;
+      const portalRes = battlePortal.update({
+        t,
+        dt,
+        camera,
+        playerPos: portalPlayerPos,
+        isPlayMode: propsRef.current.isPlayMode,
+        isBattleActive: propsRef.current.isBattleActive,
+      });
+      isPlayerNearPortal = portalRes.isPlayerNear;
+      if (portalRes.changed) {
+        propsRef.current.onNearPortalChange?.(portalRes.isPlayerNear);
+      }
+
+      if (propsRef.current.isPlayMode || propsRef.current.isBattleActive) {
         mapSystem.update({ dt, t });
+      }
+      if (propsRef.current.isBattleActive) {
         battleSystem.update({ dt, t });
       }
 
@@ -965,6 +1041,7 @@ export default function StorefrontScene({
         playControlsRef.current = null;
       }
       playerController.dispose();
+      battlePortal.dispose();
       battleSystem.dispose();
       mapSystem.dispose();
       worldAudio.dispose();

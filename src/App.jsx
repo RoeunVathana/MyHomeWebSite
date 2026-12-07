@@ -5,7 +5,9 @@ import Hub2DOverlay from './components/Hub2DOverlay';
 import WebsiteViewer from './components/WebsiteViewer';
 import MobilePlayControls from './components/MobilePlayControls';
 import OpenWorldBattleUi from './components/OpenWorldBattleUi';
+import BattlePortalModal from './components/BattlePortalModal';
 import MapTravelUi from './components/MapTravelUi';
+import { loadSaveData } from './game/saveSystem';
 import { STORES, STORE_LIST } from './config/stores';
 import { WORLD_MAPS } from './game/worldMaps';
 import {
@@ -30,7 +32,10 @@ export default function App() {
   );
   const [isPlayMode, setIsPlayMode] = useState(false);
   const [isBattleActive, setIsBattleActive] = useState(false);
-  const [battleDifficulty, setBattleDifficulty] = useState('normal');
+  const [battlePortalOpen, setBattlePortalOpen] = useState(false);
+  const [nearBattlePortal, setNearBattlePortal] = useState(false);
+  const [battleSave, setBattleSave] = useState(() => loadSaveData());
+  const [battleDifficulty, setBattleDifficulty] = useState(() => loadSaveData().difficulty || 'normal');
   const [battleResult, setBattleResult] = useState(null);
   const [mapPanelOpen, setMapPanelOpen] = useState(false);
   const [currentMapId, setCurrentMapId] = useState('home');
@@ -182,14 +187,26 @@ export default function App() {
     });
   }, []);
 
-  const handleStartBattle = useCallback(() => {
+  const handleOpenBattlePortal = useCallback(() => {
+    setViewMode('3d');
+    setOpenSiteStoreKey(null);
+    setMapPanelOpen(false);
+    setBattlePortalOpen(true);
+  }, []);
+
+  const handleDeployBattle = useCallback(({ mode = 'campaign', stageId = 1, difficulty = battleDifficulty } = {}) => {
     setViewMode('3d');
     setOpenSiteStoreKey(null);
     setBattleResult(null);
     setMapPanelOpen(false);
+    setBattlePortalOpen(false);
+    setBattleDifficulty(difficulty);
     setIsPlayMode(true);
     setIsBattleActive(true);
-  }, []);
+    window.requestAnimationFrame(() => {
+      playControlsRef.current?.deployBattle?.({ mode, stageId, difficulty });
+    });
+  }, [battleDifficulty]);
 
   const handleExitBattle = useCallback(() => {
     playControlsRef.current?.stopBattle?.();
@@ -222,6 +239,26 @@ export default function App() {
 
   const handleToggleBattlePause = useCallback(() => {
     playControlsRef.current?.toggleBattlePause?.();
+  }, []);
+
+  const handleEquipWeapon = useCallback((weaponId) => {
+    playControlsRef.current?.equipWeapon?.(weaponId);
+  }, []);
+
+  const handleBuyOrUpgradeWeapon = useCallback((weaponId) => {
+    return playControlsRef.current?.buyOrUpgradeWeapon?.(weaponId);
+  }, []);
+
+  const handleBuyOrEquipSkin = useCallback((skinId) => {
+    return playControlsRef.current?.buyOrEquipSkin?.(skinId);
+  }, []);
+
+  const handleToggleCameraMode = useCallback(() => {
+    playControlsRef.current?.toggleCameraMode?.();
+  }, []);
+
+  const handleReloadWeapon = useCallback(() => {
+    playControlsRef.current?.reload?.();
   }, []);
 
   const handleMapChange = useCallback((map) => {
@@ -285,10 +322,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!openSiteStoreKey && viewMode !== '2d') return undefined;
+    if (!openSiteStoreKey && viewMode !== '2d' && !battlePortalOpen && !isBattleActive) return undefined;
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
-        if (openSiteStoreKey) {
+        if (battlePortalOpen) {
+          setBattlePortalOpen(false);
+        } else if (isBattleActive && !battleResult) {
+          playControlsRef.current?.toggleBattlePause?.();
+        } else if (openSiteStoreKey) {
           handleCloseWebsite();
         } else if (viewMode === '2d') {
           setViewMode('3d');
@@ -297,7 +338,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openSiteStoreKey, viewMode, handleCloseWebsite]);
+  }, [openSiteStoreKey, viewMode, battlePortalOpen, isBattleActive, battleResult, handleCloseWebsite]);
 
   const handleLoadProgress = useCallback((pct) => setLoadProgress(pct), []);
   const handleLoadComplete = useCallback(() => {
@@ -341,6 +382,9 @@ export default function App() {
         onCombatStatsChange={setCombatStats}
         onBattleUpdate={handleBattleUpdate}
         onBattleResult={handleBattleResult}
+        onBattleSaveChange={setBattleSave}
+        onNearPortalChange={setNearBattlePortal}
+        onOpenBattlePortal={handleOpenBattlePortal}
         onMapChange={handleMapChange}
         onMapStatsChange={handleMapStatsChange}
         onScrollEnterStore={handleScrollEnterStore}
@@ -462,7 +506,7 @@ export default function App() {
         )
       )}
 
-      <header className={`hero-hud${viewMode === '2d' ? ' compact' : ''}`}>
+      <header className={`hero-hud${viewMode === '2d' || isPlayMode ? ' compact' : ''}`}>
         <div className="brand-row">
           <img
             src={logoUrl}
@@ -550,12 +594,26 @@ export default function App() {
         >
           {isNight ? '☀' : '☾'}
         </button>
+        {isPlayMode && viewMode === '3d' && !isBattleActive && (
+          <button
+            type="button"
+            className={`orbit-btn${combatStats?.cameraMode === 'first' ? ' active' : ''}`}
+            title="Switch between Third-Person (TPP) and First-Person (FPP) — Key V"
+            aria-label="Toggle TPP and FPP camera"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              handleToggleCameraMode();
+            }}
+          >
+            📷 {combatStats?.cameraMode === 'first' ? 'FPP' : 'TPP'}
+          </button>
+        )}
         {!isBattleActive && (
           <button
             type="button"
             className="battle-start-top-btn"
-            onClick={handleStartBattle}
-            title="Start Battle in the existing 3D world"
+            onClick={handleOpenBattlePortal}
+            title="Open Shadow Warfare Battle Portal"
           >
             ⚔ Battle
           </button>
@@ -573,16 +631,31 @@ export default function App() {
 
       <OpenWorldBattleUi
         active={isBattleActive && viewMode === '3d'}
-        showLauncher={!isBattleActive && !isPlayMode && viewMode === '3d' && !openSiteStore}
+        nearPortal={nearBattlePortal && isPlayMode && viewMode === '3d' && !openSiteStore && !battlePortalOpen}
         result={battleResult}
-        snapshot={{ ...battleSnapshot, ammo: `${combatStats.ammo ?? 16}/${combatStats.reserveAmmo ?? 48}` }}
-        difficulty={battleDifficulty}
-        onDifficultyChange={handleBattleDifficultyChange}
-        onStart={handleStartBattle}
+        snapshot={battleSnapshot}
+        combatStats={combatStats}
+        save={battleSave}
+        onOpenPortal={handleOpenBattlePortal}
         onRestart={handleRestartBattle}
         onNext={handleNextBattleStage}
         onExit={handleExitBattle}
         onTogglePause={handleToggleBattlePause}
+        onEquipWeapon={handleEquipWeapon}
+        onToggleCameraMode={handleToggleCameraMode}
+        onReload={handleReloadWeapon}
+      />
+
+      <BattlePortalModal
+        open={battlePortalOpen}
+        save={battleSave}
+        difficulty={battleDifficulty}
+        onDifficultyChange={handleBattleDifficultyChange}
+        onClose={() => setBattlePortalOpen(false)}
+        onDeploy={handleDeployBattle}
+        onEquipWeapon={handleEquipWeapon}
+        onBuyOrUpgradeWeapon={handleBuyOrUpgradeWeapon}
+        onBuyOrEquipSkin={handleBuyOrEquipSkin}
       />
 
       <MapTravelUi
@@ -661,25 +734,23 @@ export default function App() {
         />
       )}
 
-      {isPlayMode && viewMode === '3d' && !openSiteStore && mountStatus && (
+      {isPlayMode && viewMode === '3d' && !openSiteStore && !isBattleActive && !battlePortalOpen && (
+        <div
+          className={`sw-crosshair${combatStats?.reloading ? ' reloading' : ''}`}
+          aria-hidden="true"
+        >
+          <span className="ch-line top" />
+          <span className="ch-line bottom" />
+          <span className="ch-line left" />
+          <span className="ch-line right" />
+          <span className="ch-dot" />
+        </div>
+      )}
+
+      {isPlayMode && viewMode === '3d' && !openSiteStore && !isBattleActive && mountStatus && (
         <button
           type="button"
-          className="floating-pill"
-          style={{
-            '--accent': mountStatus.mounted ? '#f43f5e' : '#38bdf8',
-            top: 'auto',
-            bottom: '82px',
-            height: 'auto',
-            padding: '8px 18px',
-            fontSize: '13px',
-            fontWeight: 600,
-            pointerEvents: 'auto',
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-            boxShadow: mountStatus.mounted
-              ? '0 8px 24px rgba(244, 63, 94, 0.32)'
-              : '0 8px 24px rgba(56, 189, 248, 0.32)',
-          }}
+          className={`mount-action-pill${mountStatus.mounted ? ' mounted' : ''}`}
           onClick={() => playControlsRef.current?.toggleMount()}
         >
           <span>{mountStatus.icon}</span>
@@ -693,29 +764,48 @@ export default function App() {
 
       {isPlayMode && viewMode === '3d' && !openSiteStore && (
         <div className="game-hud" aria-label="Character controls">
-          <div className="game-hint-bar">
-            <span>
-              <kbd>W</kbd>
-              <kbd>A</kbd>
-              <kbd>S</kbd>
-              <kbd>D</kbd> Move
-            </span>
-            <span>
-              <kbd>F</kbd> Drive Car / Ride Animal
-            </span>
-            <span>
-              <kbd>Shift</kbd> Boost
-            </span>
-            <span>
-              <kbd>Space</kbd> Jump / Fly Up
-            </span>
-            <span>
-              <kbd>Click</kbd> / <kbd>E</kbd> Shoot
-            </span>
-            <span style={{ color: '#fde047', fontWeight: 700 }}>
-              🎯 {combatStats.kills} · 🔫 {combatStats.ammo}/{combatStats.reserveAmmo ?? 48}
-            </span>
-          </div>
+          {isPlayMode && viewMode === '3d' && !isBattleActive && (
+          <button
+            type="button"
+            className={`orbit-btn${combatStats?.cameraMode === 'first' ? ' active' : ''}`}
+            title="Switch between Third-Person (TPP) and First-Person (FPP) — Key V"
+            aria-label="Toggle TPP and FPP camera"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              handleToggleCameraMode();
+            }}
+          >
+            📷 {combatStats?.cameraMode === 'first' ? 'FPP' : 'TPP'}
+          </button>
+        )}
+        {!isBattleActive && (
+            <div className="game-hint-bar">
+              <span>
+                <kbd>W</kbd>
+                <kbd>A</kbd>
+                <kbd>S</kbd>
+                <kbd>D</kbd> Move
+              </span>
+              <span>
+                <kbd>F</kbd> Drive Car / Ride Animal
+              </span>
+              <span>
+                <kbd>Shift</kbd> Boost
+              </span>
+              <span>
+                <kbd>Space</kbd> Jump / Fly Up
+              </span>
+              <span>
+                <kbd>Click</kbd> / <kbd>E</kbd> Shoot
+              </span>
+              <span>
+                <kbd>V</kbd> TPP / FPP
+              </span>
+              <span style={{ color: '#fde047', fontWeight: 700 }}>
+                🎯 {combatStats.kills} · 🔫 {combatStats.ammo}/{combatStats.reserveAmmo ?? 48}
+              </span>
+            </div>
+          )}
 
           <MobilePlayControls
             playControlsRef={playControlsRef}

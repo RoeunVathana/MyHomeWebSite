@@ -211,8 +211,9 @@ function buildContinuousRailway(pts, sampleY, mats) {
     const yc = sampleY(curr[0], curr[1]);
     const yl = sampleY(curr[0] - rx * bedHalfW, curr[1] - rz * bedHalfW);
     const yr = sampleY(curr[0] + rx * bedHalfW, curr[1] + rz * bedHalfW);
-    const yL = Math.max(yl, yc - 0.15) + 0.1;
-    const yR = Math.max(yr, yc - 0.15) + 0.1;
+    const yMax = Math.max(yl, yc, yr);
+    const yL = Math.max(yl + 0.24, yMax + 0.22);
+    const yR = Math.max(yr + 0.24, yMax + 0.22);
     const yMid = (yL + yR) * 0.5;
 
     bedL.push([curr[0] - rx * bedHalfW, yL, curr[1] - rz * bedHalfW]);
@@ -290,7 +291,7 @@ function buildContinuousRailway(pts, sampleY, mats) {
   };
 
   trackGroup.add(
-    makeRibbonMesh(bedL, bedR, mats.ballast, 0.26),
+    makeRibbonMesh(bedL, bedR, mats.ballast, 0.52),
     makeRibbonMesh(railLL, railLR, mats.steel, 0),
     makeRibbonMesh(railRL, railRR, mats.steel, 0)
   );
@@ -316,6 +317,9 @@ export function createTrainSystem() {
       color: '#57534e',
       roughness: 0.92,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }),
     woodTie: new THREE.MeshStandardMaterial({
       color: '#5c3a21',
@@ -550,7 +554,7 @@ export function updateTrainSystem(trainSys, t, dt = 0.016) {
     const segLen = Math.hypot(xA - x, zA - z) || 1;
     const pitch = -Math.atan2(gyA - gy, segLen);
 
-    car.position.set(x, gy + 0.32, z);
+    car.position.set(x, gy + 0.44, z);
     car.rotation.order = 'YXZ';
     car.rotation.y = Math.atan2(vx, vz);
     car.rotation.x = THREE.MathUtils.clamp(pitch, -0.25, 0.25);

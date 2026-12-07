@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getWorldMap, WORLD_MAPS } from '../game/worldMaps';
+import { buildPineOutpostEnvironment } from './pineOutpostBuilder';
 
 function makeBox(group, geometry, material, x, y, z, scale = 1) {
   const mesh = new THREE.Mesh(geometry, material);
@@ -298,7 +299,13 @@ export function createWorldMapSystem(scene, playerController) {
           ? createDesertMap(map)
           : map.kind === 'block'
             ? createBlockMap(map)
-            : createObbyMap(map);
+            : map.kind === 'pine-outpost'
+              ? buildPineOutpostEnvironment(new THREE.Group(), {
+                  originX: map.spawn.x,
+                  originZ: map.spawn.z,
+                  radius: 30,
+                })
+              : createObbyMap(map);
     created.group.visible = false;
     root.add(created.group);
     mapGroups.set(map.id, created.group);
@@ -394,6 +401,9 @@ export function createWorldMapSystem(scene, playerController) {
     playerController.getAvatarPosition?.(playerPosition);
     const map = getWorldMap(currentMapId);
     let changed = false;
+    if (currentMapId === 'pine-outpost') {
+      current.update?.(t);
+    }
     if (currentMapId === 'obby-island') {
       for (const coin of current.coins || []) {
         if (coin.collected) continue;

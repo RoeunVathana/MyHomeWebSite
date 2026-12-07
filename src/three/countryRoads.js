@@ -231,7 +231,7 @@ function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat, si
   const halfW = width * 0.5;
   const curbW = 0.2;
   const sidewalkW = width >= 3 ? 0.72 : 0.5;
-  const skirtDepth = 0.22;
+  const skirtDepth = 0.44;
 
   // Precompute smooth tangents & terrain-hugging left/right heights at every vertex
   const leftPts = [];
@@ -267,12 +267,13 @@ function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat, si
     const rrx = curr[0] + rx * halfW;
     const rrz = curr[1] + rz * halfW;
 
-    // Hug left & right edges directly to the actual grass contour (ZERO floating walls!)
+    // Keep every road ribbon cleanly above convex hill crests (ZERO grass poking through!)
     const yc = sampleY(curr[0], curr[1]);
     const yl = sampleY(lx, lz);
     const yr = sampleY(rrx, rrz);
-    const yL = Math.max(yl, yc - 0.18) + 0.08;
-    const yR = Math.max(yr, yc - 0.18) + 0.08;
+    const yMax = Math.max(yl, yc, yr);
+    const yL = Math.max(yl + 0.22, yMax + 0.16);
+    const yR = Math.max(yr + 0.22, yMax + 0.16);
 
     const sidewalkLx = curr[0] - rx * (halfW + curbW + sidewalkW);
     const sidewalkLz = curr[1] - rz * (halfW + curbW + sidewalkW);
@@ -811,7 +812,20 @@ export function snapCountryRoadsToGround(roads, sampleY) {
   }
 
   for (const dec of roads.decorations || []) {
-    dec.obj.position.y = sampleY(dec.x, dec.z) + (dec.yOffset || 0);
+    const baseH = sampleY(dec.x, dec.z);
+    if (dec.yOffset && dec.yOffset > 0.05 && dec.yOffset < 0.3) {
+      // Crosswalk / intersection pad: sample 4 corners so no hill crest pokes through!
+      const hMax = Math.max(
+        baseH,
+        sampleY(dec.x - 2.4, dec.z - 2.4),
+        sampleY(dec.x + 2.4, dec.z - 2.4),
+        sampleY(dec.x - 2.4, dec.z + 2.4),
+        sampleY(dec.x + 2.4, dec.z + 2.4)
+      );
+      dec.obj.position.y = hMax + 0.28;
+    } else {
+      dec.obj.position.y = baseH + (dec.yOffset || 0);
+    }
     dec.obj.updateMatrix();
     dec.obj.matrixAutoUpdate = false;
   }
@@ -876,6 +890,23 @@ export function updateCountryRoads(roads, t, dt = 0.016, trainCrossings = null) 
         }
       }
 
+      // Prevent cars from colliding/overlapping with other cars ahead on the Ring Road!
+      if (!shouldStop) {
+        for (const other of roads.cars) {
+          if (other === car || other.mode !== 'ring' || other.isMounted) continue;
+          if (other.dir === car.dir && Math.abs(other.laneOffset - car.laneOffset) < 1.2) {
+            const otherA = ((other.progress % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+            let ahead = (otherA - normA) * car.dir;
+            while (ahead < -Math.PI) ahead += Math.PI * 2;
+            while (ahead > Math.PI) ahead -= Math.PI * 2;
+            if (ahead > 0.01 && ahead < 0.22) {
+              shouldStop = true;
+              break;
+            }
+          }
+        }
+      }
+
       const targetSpd = shouldStop ? 0 : car.maxSpeed;
       car.curSpeed += (targetSpd - car.curSpeed) * (1 - Math.exp(-(shouldStop ? 10 : 5) * dt));
       car.progress += car.curSpeed * car.dir * dt;
@@ -888,7 +919,7 @@ export function updateCountryRoads(roads, t, dt = 0.016, trainCrossings = null) 
       const vx = -Math.sin(a) * rx * car.dir;
       const vz = Math.cos(a) * rz * car.dir;
       const gy = sampleY ? sampleY(x, z) : 0;
-      car.mesh.position.set(x, gy + 0.24, z);
+      car.mesh.position.set(x, gy + 0.34, z);
       car.mesh.rotation.y = Math.atan2(vx, vz);
     } else {
       // Main Front Country Highway car stops smoothly at the Ring Road intersection (z ~ 30) on RED!

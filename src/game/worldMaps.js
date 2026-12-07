@@ -40,6 +40,14 @@ export const WORLD_MAPS = [
     kind: 'block',
   },
   {
+    id: 'pine-outpost',
+    name: 'Pine Ridge Outpost',
+    subtitle: 'Alpine pines, cobble trail & Tesla pylons',
+    accent: '#38bdf8',
+    spawn: { x: 0, z: 112 },
+    kind: 'pine-outpost',
+  },
+  {
     id: 'obby-island',
     name: 'Obby Island',
     subtitle: 'Jump, collect coins, and reach the finish',

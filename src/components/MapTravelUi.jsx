@@ -38,7 +38,7 @@ export default function MapTravelUi({
                 style={{ '--map-accent': map.accent }}
                 onClick={() => onTeleport(map.id)}
               >
-                <span className="map-option-icon">{map.id === 'home' ? '⌂' : map.id === 'neon-district' ? '✦' : map.id === 'forest-ruins' ? '♧' : map.id === 'desert-outpost' ? '◈' : map.id === 'block-valley' ? '▦' : '★'}</span>
+                <span className="map-option-icon">{map.id === 'home' ? '⌂' : map.id === 'neon-district' ? '✦' : map.id === 'forest-ruins' ? '♧' : map.id === 'desert-outpost' ? '◈' : map.id === 'block-valley' ? '▦' : map.id === 'pine-outpost' ? '⚡' : '★'}</span>
                 <span className="map-option-copy">
                   <strong>{map.name}</strong>
                   <small>{map.subtitle}</small>

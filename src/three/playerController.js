@@ -174,7 +174,20 @@ function createPlayerMesh() {
   });
 
   root.visible = false;
-  return { root, bodyGroup, legL, legR, armL, armR, head, ring, shotgun };
+  return {
+    root,
+    bodyGroup,
+    legL,
+    legR,
+    armL,
+    armR,
+    head,
+    ring,
+    shotgun,
+    sgBarrel,
+    sgAccent,
+    materials: { jacketMat, pantsMat, neonMat, limeMat },
+  };
 }
 
 /**
@@ -185,6 +198,38 @@ function createPlayerMesh() {
 export function createPlayerController(scene, camera, controls) {
   const avatar = createPlayerMesh();
   scene.add(avatar.root);
+
+  // Sleek 3D First-Person Viewmodel Weapon (shown in FPP mode with walk bob, recoil & reload tilt)
+  const fppWeapon = new THREE.Group();
+  fppWeapon.name = 'FirstPersonWeaponViewmodel';
+  const fppBodyMat = new THREE.MeshStandardMaterial({
+    color: '#0f172a',
+    roughness: 0.32,
+    metalness: 0.65,
+  });
+  const fppAccentMat = new THREE.MeshStandardMaterial({
+    color: '#38bdf8',
+    emissive: new THREE.Color('#38bdf8'),
+    emissiveIntensity: 1.4,
+    roughness: 0.2,
+  });
+  const fppBarrel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.72), fppBodyMat);
+  const fppStrip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.045, 0.42), fppAccentMat);
+  fppStrip.position.set(0, 0.055, -0.05);
+  const fppMuzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.16, 8), fppAccentMat);
+  fppMuzzle.rotation.x = Math.PI / 2;
+  fppMuzzle.position.set(0, 0.01, -0.4);
+  const fppGrip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.11), fppBodyMat);
+  fppGrip.position.set(0, -0.11, 0.16);
+  fppGrip.rotation.x = 0.28;
+  fppWeapon.add(fppBarrel, fppStrip, fppMuzzle, fppGrip);
+  fppWeapon.visible = false;
+  scene.add(fppWeapon);
+  const fppRight = new THREE.Vector3();
+  const fppUp = new THREE.Vector3();
+  const fppForward = new THREE.Vector3();
+  const mouseOrbitOffset = new THREE.Vector3();
+  const mouseSpherical = new THREE.Spherical();
 
   const SPAWN_POS = new THREE.Vector3(0, 0.14, 6.2);
   const keys = {
@@ -212,11 +257,26 @@ export function createPlayerController(scene, camera, controls) {
   let shootableAnimals = [];
   let battleTargets = [];
   let worldAudio = null;
+  let portalInteractHandler = null;
+  let weaponSwitchHandler = null;
+  let hitFeedbackHandler = null;
+  let arenaBounds = null;
+  let infiniteReserve = false;
 
-  // 3D Shotgun bullets + Roaming AI Rival Players
+  // 3D Weapon projectiles + Muzzle flash + Roaming AI Rival Players
   const bullets3D = [];
   const bulletGeom = new THREE.SphereGeometry(0.11, 8, 8);
   const bulletMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+  const muzzleFlashMat = new THREE.MeshBasicMaterial({
+    color: '#fef08a',
+    transparent: true,
+    opacity: 0.95,
+    toneMapped: false,
+  });
+  const muzzleFlash = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), muzzleFlashMat);
+  muzzleFlash.visible = false;
+  scene.add(muzzleFlash);
+  let muzzleFlashTimer = 0;
 
   const rivals = [
     { x: -12, z: 8, angle: 0.4 },
@@ -256,10 +316,24 @@ export function createPlayerController(scene, camera, controls) {
     enterArmed: true,
     nearbyStoreKey: null,
     hasShotgun: true,
+    weaponId: 'shotgun',
+    weaponName: 'Nova Shotgun',
+    weaponDamage: 16,
+    weaponPellets: 5,
+    weaponSpread: 0.08,
+    weaponFireCooldown: 0.36,
+    weaponBulletSpeed: 36,
+    weaponBulletLife: 1.05,
+    weaponMagSize: 16,
+    weaponReloadTime: 1.05,
     ammo: 16,
     reserveAmmo: 48,
     reloadTimer: 0,
     weaponLevel: 1,
+    stamina: 100,
+    isCrouching: false,
+    cameraMode: 'third',
+    fppRecoil: 0,
     kills: 0,
     fireCooldown: 0,
     battleFrozen: false,
@@ -274,9 +348,11 @@ export function createPlayerController(scene, camera, controls) {
 
   // Mouse-aim raycaster + 3D ground reticle + overhead enemy target-lock marker
   const aimRaycaster = new THREE.Raycaster();
-  const aimNdc = new THREE.Vector2();
+  const aimNdc = new THREE.Vector2(0, 0);
+  const centerNdc = new THREE.Vector2(0, 0);
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
   const aimPoint = new THREE.Vector3();
+  const shotDir = new THREE.Vector3();
   const rivalCenter = new THREE.Vector3();
 
   const aimReticle = new THREE.Group();
@@ -326,10 +402,11 @@ export function createPlayerController(scene, camera, controls) {
   });
 
   const updateMouseTarget = () => {
-    if (!state.active || !state.hasMouseAim) return;
-    aimRaycaster.setFromCamera(aimNdc, camera);
+    if (!state.active) return;
+    // Always raycast from exact screen center (0, 0) so target & bullets match the crosshair 100%!
+    aimRaycaster.setFromCamera(centerNdc, camera);
 
-    // 1. Magnetic target-lock: find closest living rival OR animal near mouse ray
+    // 1. Magnetic target-lock: find closest living rival OR animal/battle enemy along the crosshair ray
     let bestTarget = null;
     let bestDist = 1.95;
 
@@ -375,9 +452,12 @@ export function createPlayerController(scene, camera, controls) {
       return;
     }
 
-    // 2. Otherwise intersect ground plane at player's height
+    // 2. Otherwise intersect ground plane along exact center crosshair ray (or 36m straight ahead if aiming up)
     aimPlane.constant = -(avatar.root.position.y + 0.2);
-    aimRaycaster.ray.intersectPlane(aimPlane, aimPoint);
+    const hit = aimRaycaster.ray.intersectPlane(aimPlane, aimPoint);
+    if (!hit || aimPoint.distanceTo(camera.position) > 48) {
+      aimPoint.copy(camera.position).addScaledVector(aimRaycaster.ray.direction, 36);
+    }
   };
 
   const sampleGroundY = (x, z) => {
@@ -500,16 +580,33 @@ export function createPlayerController(scene, camera, controls) {
     else if (code === 'Space') keys.jump = pressed;
     else if (code === 'KeyC' || code === 'ControlLeft') keys.descend = pressed;
     else if (code === 'KeyE' && pressed) {
+      if (portalInteractHandler && portalInteractHandler()) {
+        return;
+      }
       shootShotgun();
     } else if (code === 'KeyR' && pressed) {
       reloadShotgun();
     } else if (code === 'KeyF' && pressed) {
       toggleMount();
+    } else if (code === 'KeyV' && pressed) {
+      applyCameraMode(state.cameraMode === 'third' ? 'first' : 'third');
+    } else if (pressed && /^Digit[1-7]$/.test(code)) {
+      const slot = Number(code.slice(5));
+      weaponSwitchHandler?.(slot);
     }
   };
 
   const shootShotgun = () => {
-    if (!state.active || state.battleFrozen || !state.hasShotgun || state.ammo <= 0 || state.fireCooldown > 0 || state.reloadTimer > 0) {
+    if (!state.active || state.battleFrozen || !state.hasShotgun || state.fireCooldown > 0 || state.reloadTimer > 0) {
+      return;
+    }
+    if (state.ammo <= 0) {
+      if (!infiniteReserve && state.reserveAmmo <= 0) {
+        worldAudio?.playEmptyClick?.();
+        state.fireCooldown = 0.25;
+        return;
+      }
+      reloadShotgun();
       return;
     }
     if (state.hasMouseAim) {
@@ -522,46 +619,83 @@ export function createPlayerController(scene, camera, controls) {
       }
     }
     state.ammo -= 1;
-    state.fireCooldown = 0.36;
-    worldAudio?.playShotgun(state.activeMount?.kind === 'dragon');
+    state.fireCooldown = state.weaponFireCooldown;
+    state.fppRecoil = 1.0;
+    worldAudio?.playWeaponFire?.(state.weaponId, state.activeMount?.kind === 'dragon');
     if (state.activeMount?.kind === 'dragon') {
       state.dragonBreathTimer = 0.45;
     }
-    const baseYaw = state.facingYaw;
-    const originX = avatar.root.position.x + Math.sin(baseYaw) * 0.65;
-    const originY = avatar.root.position.y + 0.95;
-    const originZ = avatar.root.position.z + Math.cos(baseYaw) * 0.65;
+    // Always recompute exact center-crosshair endpoint before firing!
+    updateMouseTarget();
+    const bSpeed = state.weaponBulletSpeed;
+    const originX =
+      state.cameraMode === 'first'
+        ? camera.position.x + Math.sin(state.facingYaw) * 0.45
+        : avatar.root.position.x + Math.sin(state.facingYaw) * 0.65;
+    const originY =
+      state.cameraMode === 'first'
+        ? camera.position.y - 0.1
+        : avatar.root.position.y + (state.isCrouching ? 0.68 : 0.95);
+    const originZ =
+      state.cameraMode === 'first'
+        ? camera.position.z + Math.cos(state.facingYaw) * 0.45
+        : avatar.root.position.z + Math.cos(state.facingYaw) * 0.65;
 
-    // Calculate vertical pitch velocity so player can also shoot flying Dragons & Birds!
-    let vyBase = 0;
-    if (state.hasMouseAim && state.lockedRival) {
-      const horizDist = Math.max(
-        1.5,
-        Math.hypot(aimPoint.x - originX, aimPoint.z - originZ)
-      );
-      vyBase = ((aimPoint.y - originY) / horizDist) * 34;
+    shotDir.set(aimPoint.x - originX, aimPoint.y - originY, aimPoint.z - originZ);
+    if (shotDir.lengthSq() < 0.01) {
+      camera.getWorldDirection(shotDir);
+    } else {
+      shotDir.normalize();
     }
+    const baseYaw = Math.atan2(shotDir.x, shotDir.z);
+    state.facingYaw = baseYaw;
+    avatar.root.rotation.y = baseYaw;
 
-    for (let i = -2; i <= 2; i += 1) {
-      const a = baseYaw + i * 0.075;
+    // Bright 3D muzzle flash burst at weapon barrel
+    muzzleFlash.position.set(
+      originX + shotDir.x * 0.38,
+      originY + shotDir.y * 0.38,
+      originZ + shotDir.z * 0.38
+    );
+    muzzleFlash.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    muzzleFlash.scale.setScalar(state.cameraMode === 'first' ? 0.65 : 1.05);
+    muzzleFlash.visible = true;
+    muzzleFlashTimer = 0.075;
+
+    const vyBase = shotDir.y * bSpeed;
+    const horizSpeed = Math.hypot(shotDir.x, shotDir.z) * bSpeed;
+    const pellets = Math.max(1, state.weaponPellets);
+    const spread = state.weaponSpread;
+    const half = (pellets - 1) * 0.5;
+    for (let i = 0; i < pellets; i += 1) {
+      const offset = (i - half) * spread + (Math.random() - 0.5) * spread * 0.35;
+      const a = baseYaw + offset;
       const mesh = new THREE.Mesh(bulletGeom, bulletMat);
       mesh.position.set(originX, originY, originZ);
       scene.add(mesh);
       bullets3D.push({
         mesh,
-        vx: Math.sin(a) * 34,
+        vx: Math.sin(a) * horizSpeed,
         vy: vyBase,
-        vz: Math.cos(a) * 34,
-        life: 1.1,
+        vz: Math.cos(a) * horizSpeed,
+        life: state.weaponBulletLife,
+        damage: state.weaponDamage,
       });
     }
   };
 
   const reloadShotgun = () => {
-    if (!state.active || state.battleFrozen || state.reloadTimer > 0 || state.ammo >= 16 || state.reserveAmmo <= 0) {
+    if (
+      !state.active ||
+      state.battleFrozen ||
+      state.reloadTimer > 0 ||
+      state.ammo >= state.weaponMagSize ||
+      (!infiniteReserve && state.reserveAmmo <= 0)
+    ) {
       return;
     }
-    state.reloadTimer = 1.05;
+    state.reloadTimer = state.weaponReloadTime;
+    worldAudio?.playReload?.(state.weaponId, state.weaponReloadTime);
   };
 
   const handleKeyDown = (event) => {
@@ -580,11 +714,17 @@ export function createPlayerController(scene, camera, controls) {
       ].includes(event.code)
     ) {
       event.preventDefault();
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+        document.activeElement.blur();
+      }
     }
     setKeyFromCode(event.code, true);
   };
 
   const handleKeyUp = (event) => {
+    if (state.active && event.code === 'Space') {
+      event.preventDefault();
+    }
     setKeyFromCode(event.code, false);
   };
 
@@ -601,6 +741,45 @@ export function createPlayerController(scene, camera, controls) {
     touchInput.sprint = false;
     touchInput.jump = false;
     touchInput.descend = false;
+  };
+
+  const applyCameraMode = (nextMode) => {
+    const mode = nextMode === 'first' ? 'first' : 'third';
+    state.cameraMode = mode;
+    avatar.bodyGroup.visible = mode !== 'first';
+    fppWeapon.visible = state.active && mode === 'first';
+    state.lastCombatKey = '';
+    if (!state.active) return mode;
+
+    const eyeY = avatar.root.position.y + (state.isCrouching ? 1.05 : 1.48) + state.jumpOffset;
+    if (mode === 'first') {
+      controls.minDistance = 0.02;
+      controls.maxDistance = 0.08;
+      controls.maxPolarAngle = Math.PI * 0.84;
+      controls.target.set(avatar.root.position.x, eyeY, avatar.root.position.z);
+      camera.position.set(
+        avatar.root.position.x - Math.sin(state.facingYaw) * 0.05,
+        eyeY,
+        avatar.root.position.z - Math.cos(state.facingYaw) * 0.05
+      );
+      controls.update();
+    } else {
+      controls.minDistance = 2.0;
+      controls.maxDistance = 32;
+      controls.maxPolarAngle = Math.PI * 0.54;
+      controls.target.set(
+        avatar.root.position.x,
+        avatar.root.position.y + 1.35,
+        avatar.root.position.z
+      );
+      camera.position.set(
+        avatar.root.position.x - Math.sin(state.facingYaw) * 6.8,
+        avatar.root.position.y + 3.6,
+        avatar.root.position.z - Math.cos(state.facingYaw) * 6.8
+      );
+      controls.update();
+    }
+    return mode;
   };
 
   window.addEventListener('keydown', handleKeyDown);
@@ -637,6 +816,83 @@ export function createPlayerController(scene, camera, controls) {
       battleTargets = targets || [];
     },
 
+    setPortalInteractHandler(fn) {
+      portalInteractHandler = fn || null;
+    },
+
+    setWeaponSwitchHandler(fn) {
+      weaponSwitchHandler = fn || null;
+    },
+
+    setHitFeedbackHandler(fn) {
+      hitFeedbackHandler = fn || null;
+    },
+
+    setArenaBounds(origin, radius) {
+      if (!origin || !radius) {
+        arenaBounds = null;
+      } else {
+        arenaBounds = { x: origin.x, z: origin.z, radius: Math.max(6, radius - 1.0) };
+      }
+    },
+
+    setInfiniteReserve(flag) {
+      infiniteReserve = Boolean(flag);
+    },
+
+    setWeaponConfig(cfg) {
+      if (!cfg) return;
+      const changed = state.weaponId !== cfg.id;
+      state.weaponId = cfg.id || 'shotgun';
+      state.weaponName = cfg.name || 'Nova Shotgun';
+      state.weaponDamage = cfg.damage || 18;
+      state.weaponPellets = cfg.pellets || 1;
+      state.weaponSpread = cfg.spread ?? 0.025;
+      state.weaponFireCooldown = cfg.fireCooldown || 0.25;
+      state.weaponBulletSpeed = cfg.bulletSpeed || 42;
+      state.weaponBulletLife = cfg.bulletLife || 1.2;
+      state.weaponMagSize = cfg.magSize || 16;
+      state.weaponReloadTime = cfg.reloadTime || 1.05;
+      state.weaponLevel = cfg.level || 1;
+      state.ammo = state.weaponMagSize;
+      state.reserveAmmo = cfg.reserveMax || 80;
+      state.reloadTimer = 0;
+      state.lastCombatKey = '';
+      if (cfg.color) {
+        bulletMat.color.set(cfg.color);
+        muzzleFlashMat.color.set(cfg.color);
+        avatar.sgAccent?.material?.color?.set?.(cfg.color);
+        avatar.sgAccent?.material?.emissive?.set?.(cfg.color);
+        fppAccentMat.color.set(cfg.color);
+        fppAccentMat.emissive.set(cfg.color);
+      }
+      if (avatar.sgBarrel && cfg.barrelLen) {
+        avatar.sgBarrel.scale.set(1, 1, cfg.barrelLen / 0.68);
+        fppBarrel.scale.set(1, 1, cfg.barrelLen / 0.68);
+      }
+      if (changed && state.active) {
+        worldAudio?.playWeaponSwitch?.();
+      }
+    },
+
+    applySkin(skin) {
+      if (!skin || !avatar.materials) return;
+      avatar.materials.jacketMat.color.set(skin.jacket);
+      avatar.materials.pantsMat.color.set(skin.pants);
+      avatar.materials.neonMat.color.set(skin.neon);
+      avatar.materials.neonMat.emissive.set(skin.neon);
+      avatar.materials.limeMat.color.set(skin.accent);
+      avatar.materials.limeMat.emissive.set(skin.accent);
+    },
+
+    toggleCameraMode() {
+      return applyCameraMode(state.cameraMode === 'third' ? 'first' : 'third');
+    },
+
+    setCameraMode(mode) {
+      return applyCameraMode(mode);
+    },
+
     getAvatarPosition(out = new THREE.Vector3()) {
       return out.copy(avatar.root.position);
     },
@@ -654,9 +910,10 @@ export function createPlayerController(scene, camera, controls) {
 
     resetCombatStats() {
       state.kills = 0;
-      state.ammo = 16;
-      state.reserveAmmo = 48;
+      state.ammo = state.weaponMagSize || 16;
+      state.reserveAmmo = Math.max(48, (state.weaponMagSize || 16) * 4);
       state.reloadTimer = 0;
+      state.stamina = 100;
       state.lastCombatKey = '';
     },
 
@@ -823,6 +1080,43 @@ export function createPlayerController(scene, camera, controls) {
       updateMouseTarget();
     },
 
+    rotateByMouseDelta(dx, dy) {
+      if (!state.active || state.battleFrozen) return;
+      const clampedDx = THREE.MathUtils.clamp(dx, -65, 65);
+      const clampedDy = THREE.MathUtils.clamp(dy, -65, 65);
+      if (Math.abs(clampedDx) < 0.01 && Math.abs(clampedDy) < 0.01) return;
+
+      const yawSens = state.cameraMode === 'first' ? 0.0046 : 0.0042;
+      const pitchSens = state.cameraMode === 'first' ? 0.0036 : 0.0028;
+
+      mouseOrbitOffset.copy(camera.position).sub(controls.target);
+      mouseSpherical.setFromVector3(mouseOrbitOffset);
+      mouseSpherical.theta -= clampedDx * yawSens;
+
+      const minPhi = state.cameraMode === 'first' ? 0.25 : 0.32;
+      const maxPhi = state.cameraMode === 'first' ? Math.PI - 0.25 : Math.PI * 0.52;
+      mouseSpherical.phi = THREE.MathUtils.clamp(
+        mouseSpherical.phi - clampedDy * pitchSens,
+        minPhi,
+        maxPhi
+      );
+      mouseSpherical.makeSafe();
+
+      mouseOrbitOffset.setFromSpherical(mouseSpherical);
+      camera.position.copy(controls.target).add(mouseOrbitOffset);
+      camera.lookAt(controls.target);
+
+      // Smoothly rotate player character to face the mouse-look horizontal direction!
+      camera.getWorldDirection(fppForward);
+      if (Math.hypot(fppForward.x, fppForward.z) > 0.01) {
+        const lookYaw = Math.atan2(fppForward.x, fppForward.z);
+        state.facingYaw += shortestAngleDelta(state.facingYaw, lookYaw) * 0.55;
+        if (!state.activeMount) {
+          avatar.root.rotation.y = state.facingYaw;
+        }
+      }
+    },
+
     clearMouseAim() {
       state.hasMouseAim = false;
       state.lockedRival = null;
@@ -833,9 +1127,14 @@ export function createPlayerController(scene, camera, controls) {
     getCombatStats() {
       return {
         hasShotgun: state.hasShotgun,
+        weaponId: state.weaponId,
+        weaponName: state.weaponName,
         ammo: state.ammo,
-        reserveAmmo: state.reserveAmmo,
+        magSize: state.weaponMagSize,
+        reserveAmmo: infiniteReserve ? 999 : state.reserveAmmo,
         reloading: state.reloadTimer > 0,
+        stamina: Math.round(state.stamina),
+        cameraMode: state.cameraMode,
         weaponLevel: state.weaponLevel,
         kills: state.kills,
       };
@@ -851,8 +1150,13 @@ export function createPlayerController(scene, camera, controls) {
       }
       if (isActive) {
         controls.maxPolarAngle = Math.PI * 0.54;
+        controls.minDistance = 2.0;
+        controls.maxDistance = 32;
+        state.cameraMode = 'third';
+        avatar.bodyGroup.visible = true;
+        fppWeapon.visible = false;
         state.hasShotgun = true;
-        if (state.ammo < 12) state.ammo = 16;
+        if (state.ammo < 12) state.ammo = state.weaponMagSize || 16;
         resetToSpawn();
         controls.target.set(
           avatar.root.position.x,
@@ -867,6 +1171,11 @@ export function createPlayerController(scene, camera, controls) {
         controls.update();
       } else {
         dismountCurrent();
+        state.cameraMode = 'third';
+        avatar.bodyGroup.visible = true;
+        fppWeapon.visible = false;
+        controls.minDistance = 0.5;
+        controls.maxDistance = 115;
         controls.maxPolarAngle = Math.PI * 0.62;
         aimReticle.visible = false;
         lockMarker.visible = false;
@@ -888,8 +1197,8 @@ export function createPlayerController(scene, camera, controls) {
     },
 
     triggerJump() {
-      if (state.active && state.jumpOffset <= 0.01) {
-        state.verticalVel = 6.2;
+      if (state.active && state.jumpOffset <= 0.02) {
+        state.verticalVel = 8.4;
       }
     },
 
@@ -949,20 +1258,38 @@ export function createPlayerController(scene, camera, controls) {
       }
 
       const mount = state.activeMount;
-      const baseSpeed = mount ? mount.speed : 4.4;
-      const boostSpeed = mount ? mount.boost : 7.2;
-      const isBoosting = keys.sprint || touchInput.sprint;
-      const isJumpHeld = keys.jump || touchInput.jump;
       const isDescendHeld = keys.descend || touchInput.descend;
+      state.isCrouching = !mount && isDescendHeld;
+      const wantsBoost = (keys.sprint || touchInput.sprint) && !state.isCrouching;
+      const isMoving = inputLen > 0.05;
+      if (!mount && wantsBoost && isMoving && state.stamina > 2) {
+        state.stamina = Math.max(0, state.stamina - 24 * dt);
+      } else {
+        state.stamina = Math.min(100, state.stamina + (isMoving ? 14 : 24) * dt);
+      }
+      const isBoosting = wantsBoost && (mount || state.stamina > 4);
+      const baseSpeed = mount ? mount.speed : state.isCrouching ? 2.5 : 4.6;
+      const boostSpeed = mount ? mount.boost : 7.4;
+      const isJumpHeld = keys.jump || touchInput.jump;
       const maxSpeed = isBoosting ? boostSpeed : baseSpeed;
       const accel = 1 - Math.exp(-(mount?.kind === 'car' ? 6.5 : 10) * dt);
       velocity.x += (moveDir.x * maxSpeed - velocity.x) * accel;
       velocity.z += (moveDir.z * maxSpeed - velocity.z) * accel;
 
-      // 2. Apply unlimited horizontal movement (on foot, driving car, or riding/flying animal!)
+      // 2. Apply movement (clamped inside Battle Arena ring when in battle, unlimited in Lobby!)
       const curPos = mount ? mount.obj.position : avatar.root.position;
-      const nextX = curPos.x + velocity.x * dt;
+      let nextX = curPos.x + velocity.x * dt;
       let nextZ = curPos.z + velocity.z * dt;
+      if (arenaBounds) {
+        const dxA = nextX - arenaBounds.x;
+        const dzA = nextZ - arenaBounds.z;
+        const dA = Math.hypot(dxA, dzA);
+        if (dA > arenaBounds.radius) {
+          const s = arenaBounds.radius / dA;
+          nextX = arenaBounds.x + dxA * s;
+          nextZ = arenaBounds.z + dzA * s;
+        }
+      }
 
       // Prevent walking/driving through solid side/back walls of the store row (unless flying high on Dragon!)
       const flyingHigh = mount?.kind === 'dragon' && state.flyAltitude > 5.0;
@@ -1054,11 +1381,11 @@ export function createPlayerController(scene, camera, controls) {
         avatar.root.position.y +=
           (targetGroundY - avatar.root.position.y) * groundAlpha;
 
-        // 3. On-foot Jump physics
-        if (isJumpHeld && state.jumpOffset <= 0.01) {
-          state.verticalVel = 6.2;
+        // 3. On-foot Jump physics (crisp ~1.8m arc in both TPP and FPP!)
+        if (isJumpHeld && state.jumpOffset <= 0.02) {
+          state.verticalVel = 8.4;
         }
-        state.verticalVel -= 18.5 * dt;
+        state.verticalVel -= 19.5 * dt;
         state.jumpOffset = Math.max(0, state.jumpOffset + state.verticalVel * dt);
         if (state.jumpOffset === 0 && state.verticalVel < 0) {
           state.verticalVel = 0;
@@ -1094,48 +1421,41 @@ export function createPlayerController(scene, camera, controls) {
         }
       }
 
-      // 4. Smooth facing rotation (aims smoothly toward mouse target / locked enemy!) & limb animations
-      if (state.hasMouseAim) {
-        updateMouseTarget();
-      }
+      // 4. Center-crosshair exact target-lock & smooth facing rotation
+      updateMouseTarget();
       const speed = Math.hypot(velocity.x, velocity.z);
-      if (state.hasMouseAim) {
+      if (state.cameraMode !== 'first') {
         const aimDx = aimPoint.x - avatar.root.position.x;
         const aimDz = aimPoint.z - avatar.root.position.z;
-        if (Math.hypot(aimDx, aimDz) > 0.35) {
+        if (Math.hypot(aimDx, aimDz) > 0.5) {
           const targetYaw = Math.atan2(aimDx, aimDz);
           state.facingYaw +=
             shortestAngleDelta(state.facingYaw, targetYaw) *
             (1 - Math.exp(-16 * dt));
         }
-        // Update 3D ground reticle & enemy lock-on diamond
-        aimReticle.visible = true;
-        const retY = sampleGroundY(aimPoint.x, aimPoint.z) + 0.14;
+      }
+      // Show subtle ground reticle ONLY in TPP when locked on, and NEVER float a giant ring in FPP!
+      aimReticle.visible = state.cameraMode !== 'first' && Boolean(state.lockedRival);
+      if (aimReticle.visible) {
+        const retY = sampleGroundY(aimPoint.x, aimPoint.z) + 0.18;
         aimReticle.position.set(aimPoint.x, retY, aimPoint.z);
         reticleRing.rotation.z = t * 2.4;
-        if (state.lockedRival) {
-          reticleRingMat.color.set('#f43f5e');
-          const pulse = 1.05 + Math.sin(t * 10) * 0.16;
-          aimReticle.scale.setScalar(pulse);
-          lockMarker.visible = true;
-          lockMarker.position.set(
-            state.lockedRival.obj.position.x,
-            state.lockedRival.obj.position.y +
-              state.lockedRival.lockY +
-              Math.sin(t * 6) * 0.12,
-            state.lockedRival.obj.position.z
-          );
-          lockMarker.rotation.y = t * 4.2;
-        } else {
-          reticleRingMat.color.set('#38bdf8');
-          aimReticle.scale.setScalar(1);
-          lockMarker.visible = false;
-        }
-      } else if (speed > 0.15) {
-        const targetYaw = Math.atan2(velocity.x, velocity.z);
-        state.facingYaw +=
-          shortestAngleDelta(state.facingYaw, targetYaw) *
-          (1 - Math.exp(-12 * dt));
+      }
+      if (state.lockedRival) {
+        reticleRingMat.color.set('#f43f5e');
+        const pulse = 1.05 + Math.sin(t * 10) * 0.16;
+        aimReticle.scale.setScalar(pulse);
+        lockMarker.visible = true;
+        lockMarker.position.set(
+          state.lockedRival.obj.position.x,
+          state.lockedRival.obj.position.y +
+            state.lockedRival.lockY +
+            Math.sin(t * 6) * 0.12,
+          state.lockedRival.obj.position.z
+        );
+        lockMarker.rotation.y = t * 4.2;
+      } else {
+        lockMarker.visible = false;
       }
       if (mount) {
         // Face forward naturally with the dragon, animal, or car (or toward locked target when aiming)
@@ -1175,11 +1495,19 @@ export function createPlayerController(scene, camera, controls) {
             : Math.abs(Math.sin(state.walkCycle)) * 0.08 * Math.min(speedRatio, 1) +
               Math.sin(t * 2.4) * 0.012;
 
-        avatar.bodyGroup.position.y = state.jumpOffset + bob;
-        avatar.bodyGroup.rotation.x = 0;
-        avatar.legL.rotation.set(swing, 0, 0);
-        avatar.legR.rotation.set(-swing, 0, 0);
-        avatar.armL.rotation.x = -swing * 0.85;
+        avatar.bodyGroup.position.y = state.jumpOffset + bob - (state.isCrouching ? 0.24 : 0);
+        avatar.bodyGroup.scale.y = state.isCrouching ? 0.78 : 1;
+        avatar.bodyGroup.rotation.x = state.isCrouching ? 0.14 : state.jumpOffset > 0.08 ? 0.08 : 0;
+        if (state.jumpOffset > 0.08) {
+          // Crisp airborne jump pose in TPP!
+          avatar.legL.rotation.set(-0.48, 0, 0);
+          avatar.legR.rotation.set(0.35, 0, 0);
+          avatar.armL.rotation.x = -0.55;
+        } else {
+          avatar.legL.rotation.set(swing, 0, 0);
+          avatar.legR.rotation.set(-swing, 0, 0);
+          avatar.armL.rotation.x = -swing * 0.85;
+        }
         avatar.armR.rotation.x = swing * 0.85;
         avatar.head.rotation.y =
           Math.sin(t * 1.4) * 0.08 * (1 - Math.min(speedRatio, 1));
@@ -1194,10 +1522,14 @@ export function createPlayerController(scene, camera, controls) {
       if (state.reloadTimer > 0) {
         state.reloadTimer = Math.max(0, state.reloadTimer - dt);
         if (state.reloadTimer === 0) {
-          const needed = Math.max(0, 16 - state.ammo);
-          const loaded = Math.min(needed, state.reserveAmmo);
-          state.ammo += loaded;
-          state.reserveAmmo -= loaded;
+          const needed = Math.max(0, state.weaponMagSize - state.ammo);
+          if (infiniteReserve) {
+            state.ammo = state.weaponMagSize;
+          } else {
+            const loaded = Math.min(needed, state.reserveAmmo);
+            state.ammo += loaded;
+            state.reserveAmmo -= loaded;
+          }
         }
       }
 
@@ -1310,9 +1642,11 @@ export function createPlayerController(scene, camera, controls) {
             );
             const dY = Math.abs(b.mesh.position.y - (an.obj.position.y + an.hitY));
             if (dXZ < an.hitRadius && dY < Math.max(1.8, an.hitRadius)) {
-              an.hp -= 35 + (state.weaponLevel - 1) * 7;
+              an.hp -= b.damage || (35 + (state.weaponLevel - 1) * 7);
               remove = true;
               worldAudio?.playHit();
+              const isKill = an.hp <= 0;
+              hitFeedbackHandler?.({ isKill, x: an.obj.position.x, y: an.obj.position.y + an.hitY, z: an.obj.position.z });
               const sp = new THREE.Mesh(sparkGeom, sparkMat);
               sp.position.set(
                 an.obj.position.x,
@@ -1321,7 +1655,7 @@ export function createPlayerController(scene, camera, controls) {
               );
               scene.add(sp);
               sparks.push({ mesh: sp, life: 0.28 });
-              if (an.hp <= 0) {
+              if (isKill) {
                 an.respawn = 12;
                 an.obj.visible = Boolean(an.battleOwned);
                 state.kills += 1;
@@ -1341,14 +1675,30 @@ export function createPlayerController(scene, camera, controls) {
         }
       }
 
-      // Report live kills & ammo changes to HUD
-      const combatKey = `${state.kills}:${state.ammo}`;
+      // Report live kills, ammo, stamina, reload, weapon & camera mode to HUD
+      const staminaBucket = Math.round(state.stamina / 2) * 2;
+      const combatKey = `${state.kills}:${state.ammo}:${state.reserveAmmo}:${state.reloadTimer > 0 ? 1 : 0}:${staminaBucket}:${state.weaponId}:${state.cameraMode}`;
       if (combatKey !== state.lastCombatKey) {
         state.lastCombatKey = combatKey;
-        onCombatStatsChange?.({ kills: state.kills, ammo: state.ammo });
+        onCombatStatsChange?.({
+          kills: state.kills,
+          ammo: state.ammo,
+          magSize: state.weaponMagSize,
+          reserveAmmo: infiniteReserve ? 999 : state.reserveAmmo,
+          reloading: state.reloadTimer > 0,
+          stamina: Math.round(state.stamina),
+          weaponId: state.weaponId,
+          weaponName: state.weaponName,
+          cameraMode: state.cameraMode,
+        });
       }
 
-      // Animate enemy hit sparks
+      // Animate muzzle flash & enemy hit sparks
+      if (muzzleFlashTimer > 0) {
+        muzzleFlashTimer -= dt;
+        muzzleFlash.scale.multiplyScalar(0.84);
+        if (muzzleFlashTimer <= 0) muzzleFlash.visible = false;
+      }
       for (let i = sparks.length - 1; i >= 0; i -= 1) {
         const sp = sparks[i];
         sp.life -= dt;
@@ -1359,26 +1709,75 @@ export function createPlayerController(scene, camera, controls) {
         }
       }
 
-      // 5. Third-Person Follow Camera (translates by hero delta so you can freely orbit 360°!)
+      // 5. Third-Person (TPP) / First-Person (FPP) Follow Camera
       moveDelta.subVectors(avatar.root.position, prevAvatarPos);
       camera.position.add(moveDelta);
       controls.target.add(moveDelta);
       prevAvatarPos.copy(avatar.root.position);
 
       const followAlpha = 1 - Math.exp(-8 * dt);
-      desiredTarget.set(
-        avatar.root.position.x,
-        avatar.root.position.y + 1.35 + state.jumpOffset * 0.35,
-        avatar.root.position.z
-      );
-      controls.target.lerp(desiredTarget, followAlpha);
-      controls.autoRotate = false;
-      controls.update();
-      // Always keep Play Mode camera strictly above the actual terrain at camera's XZ
-      const camGroundY = sampleGroundY(camera.position.x, camera.position.z);
-      const minPlayCamY = Math.max(1.05, camGroundY + 0.72, state.groundY + 0.65);
-      if (camera.position.y < minPlayCamY) {
-        camera.position.y = minPlayCamY;
+      state.fppRecoil = Math.max(0, state.fppRecoil - dt * 5.5);
+
+      if (state.cameraMode === 'first') {
+        const eyeOffset = mount
+          ? mount.kind === 'car'
+            ? 1.12
+            : 1.38
+          : state.isCrouching
+            ? 1.05
+            : 1.48;
+        const eyeY = avatar.root.position.y + eyeOffset + (mount ? 0 : state.jumpOffset);
+        desiredTarget.set(avatar.root.position.x, eyeY, avatar.root.position.z);
+        controls.target.copy(desiredTarget);
+        controls.autoRotate = false;
+        controls.update();
+
+        // Sync player aim yaw directly with First-Person camera look direction
+        camera.getWorldDirection(fppForward);
+        const horizLen = Math.hypot(fppForward.x, fppForward.z);
+        if (horizLen > 0.01) {
+          state.facingYaw = Math.atan2(fppForward.x, fppForward.z);
+          avatar.root.rotation.y = state.facingYaw;
+        }
+
+        // Position & animate sleek 3D FPP weapon viewmodel in lower-right of view
+        fppWeapon.visible = state.hasShotgun && mount?.kind !== 'car';
+        if (fppWeapon.visible) {
+          fppRight.crossVectors(fppForward, camera.up).normalize();
+          fppUp.crossVectors(fppRight, fppForward).normalize();
+          const bobX = Math.cos(state.walkCycle) * 0.018 * Math.min(1, speed / 4.2);
+          const bobY = Math.abs(Math.sin(state.walkCycle)) * 0.022 * Math.min(1, speed / 4.2);
+          const recoilZ = state.fppRecoil * 0.09;
+          fppWeapon.position
+            .copy(camera.position)
+            .addScaledVector(fppForward, 0.56 - recoilZ)
+            .addScaledVector(fppRight, 0.24 + bobX)
+            .addScaledVector(fppUp, -0.22 - bobY - (state.reloadTimer > 0 ? 0.12 : 0));
+          fppWeapon.quaternion.copy(camera.quaternion);
+          if (state.fppRecoil > 0.01) {
+            fppWeapon.rotateX(state.fppRecoil * 0.14);
+          }
+          if (state.reloadTimer > 0) {
+            fppWeapon.rotateX(-0.55);
+            fppWeapon.rotateZ(0.32);
+          }
+        }
+      } else {
+        fppWeapon.visible = false;
+        desiredTarget.set(
+          avatar.root.position.x,
+          avatar.root.position.y + 1.35 + state.jumpOffset * 0.35,
+          avatar.root.position.z
+        );
+        controls.target.lerp(desiredTarget, followAlpha);
+        controls.autoRotate = false;
+        controls.update();
+        // Always keep TPP camera strictly above the actual terrain at camera's XZ
+        const camGroundY = sampleGroundY(camera.position.x, camera.position.z);
+        const minPlayCamY = Math.max(1.05, camGroundY + 0.72, state.groundY + 0.65);
+        if (camera.position.y < minPlayCamY) {
+          camera.position.y = minPlayCamY;
+        }
       }
 
       // 6. Store Doorway Proximity & Walk-Into-Home Detection
@@ -1426,6 +1825,12 @@ export function createPlayerController(scene, camera, controls) {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
+      scene.remove(fppWeapon);
+      scene.remove(muzzleFlash);
+      muzzleFlash.geometry.dispose();
+      muzzleFlashMat.dispose();
+      fppBodyMat.dispose();
+      fppAccentMat.dispose();
     },
   };
 }
