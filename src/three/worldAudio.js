@@ -223,7 +223,7 @@ export function createWorldAudio() {
 
     playMountSound(kind) {
       if (muted) return;
-      if (kind === 'car') {
+      if (kind === 'car' || kind === 'moto') {
         playCarStart();
         startCarEngine();
       } else if (kind === 'dragon') {
@@ -414,23 +414,24 @@ export function createWorldAudio() {
       }
       hornCooldown = Math.max(0, hornCooldown - dt);
 
-      // 1. Dynamic Car Engine Revving
-      if (activeMount?.kind === 'car') {
+      // 1. Dynamic Car & Moto GS Engine Revving
+      if (activeMount?.kind === 'car' || activeMount?.kind === 'moto') {
         startCarEngine();
         if (engineOsc && ctx) {
-          const ratio = Math.min(1.5, speed / 14);
-          const targetFreq = 58 + ratio * 115;
-          engineOsc.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.08);
-          engineSub.frequency.setTargetAtTime(targetFreq * 0.5, ctx.currentTime, 0.08);
-          engineFilter.frequency.setTargetAtTime(220 + ratio * 650, ctx.currentTime, 0.08);
-          engineGain.gain.setTargetAtTime(0.045 + ratio * 0.045, ctx.currentTime, 0.08);
+          const isMoto = activeMount.kind === 'moto';
+          const ratio = Math.min(1.6, speed / (isMoto ? 16 : 14));
+          const targetFreq = isMoto ? 74 + ratio * 155 : 58 + ratio * 115;
+          engineOsc.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.07);
+          engineSub.frequency.setTargetAtTime(targetFreq * 0.5, ctx.currentTime, 0.07);
+          engineFilter.frequency.setTargetAtTime(240 + ratio * 760, ctx.currentTime, 0.07);
+          engineGain.gain.setTargetAtTime(0.048 + ratio * 0.048, ctx.currentTime, 0.07);
         }
       } else {
         stopCarEngine();
       }
 
       // 2. Rhythmic Animal Gallop / Elephant Steps / Dragon Wing Whoosh while riding!
-      if (activeMount && activeMount.kind !== 'car') {
+      if (activeMount && activeMount.kind !== 'car' && activeMount.kind !== 'moto') {
         stepTimer -= dt;
         const interval =
           activeMount.kind === 'dragon'

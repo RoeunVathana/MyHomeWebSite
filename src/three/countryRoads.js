@@ -220,6 +220,97 @@ function createCountryCar(bodyHex, mats, isSport = false) {
 }
 
 /**
+ * Builds an iconic stylized 3D BMW GS 1250 Adventure Motorcycle (Rallye edition):
+ * signature beak fender, twin Boxer cylinders, golden USD forks, tall windshield,
+ * wide handlebars with handguards, knobby wheels, chrome exhaust & rear panniers!
+ */
+function createMotoGS(mats) {
+  const moto = new THREE.Group();
+  moto.name = 'MotoGS1250';
+
+  const whiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.25, metalness: 0.35 });
+  const blueMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.28, metalness: 0.45 });
+  const redMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.32, metalness: 0.35 });
+  const goldForkMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.22, metalness: 0.78 });
+  const engineMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.4, metalness: 0.75 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.18, metalness: 0.88 });
+  const seatMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.8 });
+  const shieldMat = new THREE.MeshStandardMaterial({
+    color: '#bae6fd',
+    transparent: true,
+    opacity: 0.55,
+    roughness: 0.12,
+    metalness: 0.2,
+  });
+
+  // Front & rear spoked adventure wheels
+  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.18, 16);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.2, 12);
+  rimGeo.rotateZ(Math.PI / 2);
+  for (const wz of [0.84, -0.82]) {
+    const tire = new THREE.Mesh(wheelGeo, mats.tire);
+    tire.position.set(0, 0.36, wz);
+    const rim = new THREE.Mesh(rimGeo, goldForkMat);
+    rim.position.set(0, 0.36, wz);
+    moto.add(tire, rim);
+  }
+
+  // Main tubular chassis, engine block & iconic protruding twin Boxer cylinders
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 1.25), engineMat);
+  frame.position.set(0, 0.58, 0.0);
+  const boxer = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.34), chromeMat);
+  boxer.position.set(0, 0.48, 0.14);
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.9, 8), chromeMat);
+  exhaust.rotation.x = Math.PI / 2 - 0.22;
+  exhaust.position.set(0.24, 0.54, -0.58);
+  moto.add(frame, boxer, exhaust);
+
+  // Sculpted Rallye fuel tank + signature GS beak front fender + blue/red side panels
+  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.68), whiteMat);
+  tank.position.set(0, 0.94, 0.26);
+  const tankStripe = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.54), blueMat);
+  tankStripe.position.set(0, 0.92, 0.24);
+  const beak = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.58), blueMat);
+  beak.position.set(0, 0.88, 0.82);
+  beak.rotation.x = 0.22;
+  const redTrim = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.42), redMat);
+  redTrim.position.set(0, 0.78, -0.35);
+  moto.add(tank, tankStripe, beak, redTrim);
+
+  // Two-tier adventure saddle seat + aluminum side pannier cases
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.72), seatMat);
+  seat.position.set(0, 0.86, -0.34);
+  for (const sx of [-0.36, 0.36]) {
+    const pannier = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.38, 0.52), chromeMat);
+    pannier.position.set(sx, 0.68, -0.68);
+    moto.add(pannier);
+  }
+  moto.add(seat);
+
+  // Golden inverted front forks, wide handlebars, handguards, tall windshield & LED lights
+  for (const sx of [-0.14, 0.14]) {
+    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.92, 8), goldForkMat);
+    fork.position.set(sx, 0.78, 0.68);
+    fork.rotation.x = -0.34;
+    moto.add(fork);
+  }
+  const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.86, 8), mats.tire);
+  handlebar.rotation.z = Math.PI / 2;
+  handlebar.position.set(0, 1.18, 0.52);
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.04), shieldMat);
+  windshield.position.set(0, 1.24, 0.68);
+  windshield.rotation.x = -0.38;
+  const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.08), mats.headlight);
+  headlight.position.set(0, 1.0, 0.78);
+  const taillight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.06), mats.taillight);
+  taillight.position.set(0, 0.86, -1.0);
+  moto.add(handlebar, windshield, headlight, taillight);
+
+  return moto;
+}
+
+/**
  * Helper: builds a 100% continuous, seamless asphalt ribbon + stone side curbs
  * along a polyline, conforming smoothly to `sampleY(x, z)` with ZERO stair-step joints!
  */
@@ -410,10 +501,10 @@ export function isNearRoadOrZoo(x, z, pad = 4.2) {
   // 1. Inside Safari Zoo Park footprint (center 48, 44)
   if (Math.hypot(x - 48, z - 44) < 23.5) return true;
 
-  // 1b. Near Scenic Outer Railway Loop (center 8, 10; rx 76, rz 68 — cleanly surrounds Safari Zoo!)
-  const rxTrain = (x - 8.0) / 76.0;
-  const rzTrain = (z - 10.0) / 68.0;
-  if (Math.abs(Math.hypot(rxTrain, rzTrain) - 1.0) * 72 < pad + 1.5) return true;
+  // 1b. Near Grand Outer Railway Loop (center 8, 10; rx 112, rz 98 — cleanly surrounds Safari Zoo!)
+  const rxTrain = (x - 8.0) / 112.0;
+  const rzTrain = (z - 10.0) / 98.0;
+  if (Math.abs(Math.hypot(rxTrain, rzTrain) - 1.0) * 105 < pad + 1.8) return true;
 
   // 2. Near Town Ring Road oval
   const nx = x / RING_ROAD_RX;
@@ -774,6 +865,52 @@ export function createCountryRoads() {
     isMounted: false,
   });
 
+  // Iconic BMW Moto GS 1250 Adventure parked across from the Sports Car!
+  const motoGsMesh = createMotoGS(carMats);
+  motoGsMesh.position.set(-4.6, 0.2, 13.8);
+  motoGsMesh.rotation.y = -Math.PI * 0.16;
+  root.add(motoGsMesh);
+  cars.push({
+    mesh: motoGsMesh,
+    label: 'Moto GS 1250',
+    icon: '🏍️',
+    vehicleKind: 'moto',
+    mode: 'parked',
+    dir: 1,
+    maxSpeed: 0,
+    curSpeed: 0,
+    progress: 0,
+    laneOffset: 0,
+    baseY: 0.18,
+    isMounted: false,
+  });
+
+  // Extra cruising AI cars so EVERY route (West, East & Safari Zoo Blvd) has lively traffic!
+  const routeCarSpecs = [
+    { color: '#ef4444', label: 'West Cruiser', sport: false, mode: 'west', progress: 0.22, speed: 0.14 },
+    { color: '#38bdf8', label: 'West GT Sport', sport: true, mode: 'west', progress: 1.25, speed: 0.17 },
+    { color: '#f59e0b', label: 'East Sedan', sport: false, mode: 'east', progress: 0.35, speed: 0.15 },
+    { color: '#a855f7', label: 'East Turbo', sport: true, mode: 'east', progress: 1.38, speed: 0.18 },
+    { color: '#22c55e', label: 'Safari Zoo Car', sport: false, mode: 'zoo', progress: 0.15, speed: 0.22 },
+  ];
+  for (const spec of routeCarSpecs) {
+    const mesh = createCountryCar(spec.color, carMats, spec.sport);
+    root.add(mesh);
+    cars.push({
+      mesh,
+      label: spec.label,
+      icon: spec.sport ? '🏎️' : '🚗',
+      mode: spec.mode,
+      dir: 1,
+      maxSpeed: spec.speed,
+      curSpeed: spec.speed,
+      progress: spec.progress,
+      laneOffset: 0.85,
+      baseY: 0.24,
+      isMounted: false,
+    });
+  }
+
   return {
     group: root,
     routeDefs,
@@ -921,7 +1058,7 @@ export function updateCountryRoads(roads, t, dt = 0.016, trainCrossings = null) 
       const gy = sampleY ? sampleY(x, z) : 0;
       car.mesh.position.set(x, gy + 0.34, z);
       car.mesh.rotation.y = Math.atan2(vx, vz);
-    } else {
+    } else if (car.mode === 'highway') {
       // Main Front Country Highway car stops smoothly at the Ring Road intersection (z ~ 30) on RED!
       const cyc = ((car.progress % 2) + 2) % 2;
       const goingOut = cyc < 1;
@@ -933,10 +1070,10 @@ export function updateCountryRoads(roads, t, dt = 0.016, trainCrossings = null) 
         if (goingOut && curZ > 22.5 && curZ < 27.2) shouldStop = true;
         if (!goingOut && curZ > 32.8 && curZ < 37.5) shouldStop = true;
       }
-      // Also stop cleanly before the Railroad Crossing Barrier Gate (z ~ 77.9) when the Express Train passes!
+      // Also stop cleanly before the Grand Railroad Crossing Barrier Gate (z ~ 107.9) when the Express Train passes!
       if (trainCrossings?.front) {
-        if (goingOut && curZ > 68.5 && curZ < 74.5) shouldStop = true;
-        if (!goingOut && curZ > 81.5 && curZ < 87.5) shouldStop = true;
+        if (goingOut && curZ > 98.5 && curZ < 104.8) shouldStop = true;
+        if (!goingOut && curZ > 110.5 && curZ < 113.8) shouldStop = true;
       }
 
       const targetSpd = shouldStop ? 0 : car.maxSpeed;
@@ -954,6 +1091,69 @@ export function updateCountryRoads(roads, t, dt = 0.016, trainCrossings = null) 
       const dzSign = nextGoingOut ? 1 : -1;
       const dxdz = Math.cos((z - 16) * 0.025) * 4.5 * 0.025;
       car.mesh.rotation.y = Math.atan2(dxdz * dzSign, dzSign);
+    } else if (car.mode === 'west' || car.mode === 'east') {
+      // West Country Route (x: -38..-114) & East Country Route (x: 38..122)
+      const isWest = car.mode === 'west';
+      const cyc = ((car.progress % 2) + 2) % 2;
+      const goingOut = cyc < 1;
+      const p = goingOut ? cyc : 2 - cyc;
+      const dist = THREE.MathUtils.lerp(38, isWest ? 114 : 122, p);
+      const curX = isWest ? -dist : dist;
+
+      let shouldStop = false;
+      if (isWest && trainCrossings?.west) {
+        if (goingOut && curX < -94 && curX > -101) shouldStop = true;
+        if (!goingOut && curX > -113 && curX < -107) shouldStop = true;
+      }
+      if (!isWest && trainCrossings?.east) {
+        if (goingOut && curX > 109 && curX < 116) shouldStop = true;
+        if (!goingOut && curX < 122 && curX > 120) shouldStop = true;
+      }
+      if (hwyState !== 'green' && dist < 44 && !goingOut) {
+        shouldStop = true;
+      }
+
+      const targetSpd = shouldStop ? 0 : car.maxSpeed;
+      car.curSpeed += (targetSpd - car.curSpeed) * (1 - Math.exp(-(shouldStop ? 10 : 5) * dt));
+      car.progress += car.curSpeed * dt;
+
+      const nCyc = ((car.progress % 2) + 2) % 2;
+      const nGoingOut = nCyc < 1;
+      const nP = nGoingOut ? nCyc : 2 - nCyc;
+      const nDist = THREE.MathUtils.lerp(38, isWest ? 114 : 122, nP);
+      const x = isWest ? -nDist : nDist;
+      const sway = 2 + Math.sin((nDist - 36) * 0.04) * 7.0;
+      const centerZ = isWest ? sway : -sway + 4;
+      const dirX = (isWest ? -1 : 1) * (nGoingOut ? 1 : -1);
+      const laneZ = dirX > 0 ? 0.85 : -0.85;
+      const z = centerZ + laneZ;
+      const gy = sampleY ? sampleY(x, z) : 0;
+      car.mesh.position.set(x, gy + 0.34, z);
+
+      const dSway = Math.cos((nDist - 36) * 0.04) * 7.0 * 0.04;
+      const dzdx = isWest ? -dSway : -dSway;
+      car.mesh.rotation.y = Math.atan2(dirX, dzdx * dirX);
+    } else if (car.mode === 'zoo') {
+      // Safari Zoo Boulevard: cruises smoothly between Ring Road (18.5, 25.5) and Zoo Gate (42.5, 40.5)
+      car.progress += car.maxSpeed * dt;
+      const nCyc = ((car.progress % 2) + 2) % 2;
+      const goingOut = nCyc < 1;
+      const p = goingOut ? nCyc : 2 - nCyc;
+      const ax = 18.5;
+      const az = 25.5;
+      const bx = 42.5;
+      const bz = 40.5;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const laneSign = goingOut ? 0.78 : -0.78;
+      const x = THREE.MathUtils.lerp(ax, bx, p) + nx * laneSign;
+      const z = THREE.MathUtils.lerp(az, bz, p) + nz * laneSign;
+      const gy = sampleY ? sampleY(x, z) : 0;
+      car.mesh.position.set(x, gy + 0.34, z);
+      car.mesh.rotation.y = Math.atan2(goingOut ? dx : -dx, goingOut ? dz : -dz);
     }
   }
 }

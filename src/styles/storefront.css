@@ -4617,3 +4617,92 @@ a:focus-visible {
 .mount-action-pill:hover {
   transform: translateX(-50%) translateY(-2px) !important;
 }
+
+
+/* Sleek Neon-Glass Driver Speedometer HUD (Cars, Moto GS 1250 & Dragon) */
+.driver-speedo-hud {
+  position: fixed;
+  right: 18px;
+  bottom: 78px;
+  z-index: 34;
+  min-width: 176px;
+  padding: 11px 15px;
+  border-radius: 16px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: linear-gradient(155deg, rgba(10, 17, 36, 0.9), rgba(8, 12, 26, 0.94));
+  backdrop-filter: blur(14px);
+  color: #f8fafc;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.driver-speedo-hud.boosting {
+  border-color: rgba(236, 72, 153, 0.78);
+  box-shadow: 0 14px 40px rgba(236, 72, 153, 0.35), 0 0 22px rgba(56, 189, 248, 0.3);
+}
+
+.speedo-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.speedo-nitro {
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ec4899, #f97316);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.speedo-num {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+
+.speedo-num strong {
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1;
+  background: linear-gradient(90deg, #ffffff, #38bdf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.driver-speedo-hud.boosting .speedo-num strong {
+  background: linear-gradient(90deg, #fde047, #f43f5e);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.speedo-num span {
+  font-size: 11px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+
+.speedo-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.speedo-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #a855f7, #ec4899);
+  transition: width 0.12s linear;
+}

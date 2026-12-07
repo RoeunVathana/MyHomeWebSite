@@ -351,6 +351,7 @@ export default function StorefrontScene({
     playerController.setAudio(worldAudio);
     playerController.setPickups(worldBuildings.pickups);
     playerController.setMountables(countryRoads, wildlifeAndJungle, zooPark);
+    playerController.setWorldColliders(trainSystem, countryRoads);
     playerController.setActive(Boolean(propsRef.current.isPlayMode));
 
     if (playControlsRef) {

@@ -747,6 +747,22 @@ export default function App() {
         </div>
       )}
 
+      {isPlayMode && viewMode === '3d' && !openSiteStore && !isBattleActive && mountStatus?.mounted && (
+        <aside className={`driver-speedo-hud${combatStats?.isBoosting ? ' boosting' : ''}`} aria-label="Vehicle speedometer">
+          <div className="speedo-top">
+            <span>{mountStatus.icon} {mountStatus.label}</span>
+            {combatStats?.isBoosting && <em className="speedo-nitro">NITRO</em>}
+          </div>
+          <div className="speedo-num">
+            <strong>{combatStats?.speedKmh ?? 0}</strong>
+            <span>KM/H</span>
+          </div>
+          <div className="speedo-bar">
+            <i style={{ width: `${Math.min(100, Math.round(((combatStats?.speedKmh ?? 0) / 140) * 100))}%` }} />
+          </div>
+        </aside>
+      )}
+
       {isPlayMode && viewMode === '3d' && !openSiteStore && !isBattleActive && mountStatus && (
         <button
           type="button"
@@ -764,21 +780,7 @@ export default function App() {
 
       {isPlayMode && viewMode === '3d' && !openSiteStore && (
         <div className="game-hud" aria-label="Character controls">
-          {isPlayMode && viewMode === '3d' && !isBattleActive && (
-          <button
-            type="button"
-            className={`orbit-btn${combatStats?.cameraMode === 'first' ? ' active' : ''}`}
-            title="Switch between Third-Person (TPP) and First-Person (FPP) — Key V"
-            aria-label="Toggle TPP and FPP camera"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              handleToggleCameraMode();
-            }}
-          >
-            📷 {combatStats?.cameraMode === 'first' ? 'FPP' : 'TPP'}
-          </button>
-        )}
-        {!isBattleActive && (
+          {!isBattleActive && (
             <div className="game-hint-bar">
               <span>
                 <kbd>W</kbd>

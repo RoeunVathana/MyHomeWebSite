@@ -198,6 +198,8 @@ function createPlayerMesh() {
 export function createPlayerController(scene, camera, controls) {
   const avatar = createPlayerMesh();
   scene.add(avatar.root);
+  const baseCameraFov = camera.fov;
+  let currentFovOffset = 0;
 
   // Sleek 3D First-Person Viewmodel Weapon (shown in FPP mode with walk bob, recoil & reload tilt)
   const fppWeapon = new THREE.Group();
@@ -256,7 +258,10 @@ export function createPlayerController(scene, camera, controls) {
   let mountables = [];
   let shootableAnimals = [];
   let battleTargets = [];
+  let trainCarsRef = [];
+  let roadCarsRef = [];
   let worldAudio = null;
+  let bumpCooldown = 0;
   let portalInteractHandler = null;
   let weaponSwitchHandler = null;
   let hitFeedbackHandler = null;
@@ -508,6 +513,9 @@ export function createPlayerController(scene, camera, controls) {
     const m = state.activeMount;
     if (!m) return;
     m.entity.isMounted = false;
+    m.obj.rotation.z = 0;
+    m.obj.rotation.x = 0;
+    avatar.root.rotation.z = 0;
     if (m.kind === 'dragon') {
       m.entity.baseY = m.obj.position.y;
       if (m.entity.breath) m.entity.breath.visible = false;
@@ -812,6 +820,11 @@ export function createPlayerController(scene, camera, controls) {
       worldPickups = pickups || [];
     },
 
+    setWorldColliders(trainSys, roads) {
+      trainCarsRef = trainSys?.cars || [];
+      roadCarsRef = roads?.cars || [];
+    },
+
     setBattleTargets(targets) {
       battleTargets = targets || [];
     },
@@ -941,16 +954,17 @@ export function createPlayerController(scene, camera, controls) {
         });
       }
       for (const car of countryRoads?.cars || []) {
+        const isMoto = car.vehicleKind === 'moto';
         list.push({
-          kind: 'car',
+          kind: isMoto ? 'moto' : 'car',
           label: car.label || 'Country Car',
-          icon: car.icon || '🚗',
+          icon: car.icon || (isMoto ? '🏍️' : '🚗'),
           obj: car.mesh,
           entity: car,
-          speed: car.mode === 'parked' ? 14.5 : 12.5,
-          boost: car.mode === 'parked' ? 22.0 : 18.5,
-          seatY: 0.32,
-          seatZ: -0.05,
+          speed: isMoto ? 17.5 : car.mode === 'parked' ? 14.5 : 12.5,
+          boost: isMoto ? 27.0 : car.mode === 'parked' ? 22.0 : 18.5,
+          seatY: isMoto ? 0.66 : 0.32,
+          seatZ: isMoto ? -0.26 : -0.05,
         });
       }
       for (const dr of wildlife?.dragonList || []) {
@@ -1174,6 +1188,11 @@ export function createPlayerController(scene, camera, controls) {
         state.cameraMode = 'third';
         avatar.bodyGroup.visible = true;
         fppWeapon.visible = false;
+        if (Math.abs(currentFovOffset) > 0.05) {
+          currentFovOffset = 0;
+          camera.fov = baseCameraFov;
+          camera.updateProjectionMatrix();
+        }
         controls.minDistance = 0.5;
         controls.maxDistance = 115;
         controls.maxPolarAngle = Math.PI * 0.62;
@@ -1302,6 +1321,79 @@ export function createPlayerController(scene, camera, controls) {
         }
       }
 
+      // Real-life solid collision: Express Train cars & other Vehicles physically block/push you (ZERO clipping inside!)
+      bumpCooldown = Math.max(0, bumpCooldown - dt);
+      if (!flyingHigh) {
+        const myRadius = mount?.kind === 'car' ? 1.45 : mount ? 1.15 : 0.65;
+        let finalX = nextX;
+        let finalZ = nextZ;
+
+        // 1. Solid Express Train collision (each train car is ~4.2m long x 1.5m wide)
+        for (const tCar of trainCarsRef) {
+          const dx = finalX - tCar.position.x;
+          const dz = finalZ - tCar.position.z;
+          const cosY = Math.cos(-tCar.rotation.y);
+          const sinY = Math.sin(-tCar.rotation.y);
+          // Transform player/car offset into train car's local OBB space
+          const localX = dx * cosY - dz * sinY;
+          const localZ = dx * sinY + dz * cosY;
+          const halfW = 0.85 + myRadius;
+          const halfL = 2.25 + myRadius;
+          if (Math.abs(localX) < halfW && Math.abs(localZ) < halfL) {
+            const penX = halfW - Math.abs(localX);
+            const penZ = halfL - Math.abs(localZ);
+            let pushLX = 0;
+            let pushLZ = 0;
+            if (penX < penZ) {
+              pushLX = (localX >= 0 ? 1 : -1) * (penX + 0.08);
+            } else {
+              pushLZ = (localZ >= 0 ? 1 : -1) * (penZ + 0.08);
+            }
+            // Rotate push vector back to world XZ
+            const wCos = Math.cos(tCar.rotation.y);
+            const wSin = Math.sin(tCar.rotation.y);
+            const pushWX = pushLX * wCos - pushLZ * wSin;
+            const pushWZ = pushLX * wSin + pushLZ * wCos;
+            finalX += pushWX;
+            finalZ += pushWZ;
+            velocity.x = pushWX * 6.0;
+            velocity.z = pushWZ * 6.0;
+            if (bumpCooldown <= 0) {
+              bumpCooldown = 0.35;
+              worldAudio?.playHit?.();
+            }
+          }
+        }
+
+        // 2. Solid collision with other road cars (cannot drive through another car!)
+        for (const rCar of roadCarsRef) {
+          if (mount && rCar.mesh === mount.obj) continue;
+          const dx = finalX - rCar.mesh.position.x;
+          const dz = finalZ - rCar.mesh.position.z;
+          const dist = Math.hypot(dx, dz);
+          const minDist = myRadius + 1.38;
+          if (dist < minDist && dist > 0.001) {
+            const push = (minDist - dist) + 0.04;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            finalX += nx * push;
+            finalZ += nz * push;
+            const dot = velocity.x * nx + velocity.z * nz;
+            if (dot < 0) {
+              velocity.x -= nx * dot * 1.25;
+              velocity.z -= nz * dot * 1.25;
+            }
+            if (bumpCooldown <= 0) {
+              bumpCooldown = 0.35;
+              worldAudio?.playHit?.();
+            }
+          }
+        }
+
+        nextX = finalX;
+        nextZ = finalZ;
+      }
+
       const targetGroundY = sampleGroundY(nextX, nextZ);
       state.groundY = targetGroundY;
 
@@ -1343,13 +1435,32 @@ export function createPlayerController(scene, camera, controls) {
             (1 - Math.exp(-16 * dt));
         }
 
-        // Smoothly steer car / animal toward travel direction
+        // Smoothly steer car / moto / animal + realistic Moto GS corner lean, boost wheelie & car roll!
         const mSpeed = Math.hypot(velocity.x, velocity.z);
+        let steerDelta = 0;
         if (mSpeed > 0.2) {
           const steerYaw = Math.atan2(velocity.x, velocity.z);
+          steerDelta = shortestAngleDelta(mount.obj.rotation.y, steerYaw);
           mount.obj.rotation.y +=
-            shortestAngleDelta(mount.obj.rotation.y, steerYaw) *
-            (1 - Math.exp(-(mount.kind === 'car' ? 8 : 11) * dt));
+            steerDelta *
+            (1 - Math.exp(-(mount.kind === 'car' ? 8 : mount.kind === 'moto' ? 12 : 11) * dt));
+        }
+
+        if (mount.kind === 'moto') {
+          const speedFactor = Math.min(1, mSpeed / 12);
+          const targetBank = THREE.MathUtils.clamp(-steerDelta * 0.72 * speedFactor, -0.38, 0.38);
+          const targetWheelie = isBoosting && mSpeed > 6 ? -0.14 : 0;
+          mount.obj.rotation.z += (targetBank - mount.obj.rotation.z) * (1 - Math.exp(-10 * dt));
+          mount.obj.rotation.x += (targetWheelie - mount.obj.rotation.x) * (1 - Math.exp(-8 * dt));
+          avatar.root.rotation.z = mount.obj.rotation.z * 0.85;
+        } else if (mount.kind === 'car') {
+          const targetRoll = THREE.MathUtils.clamp(steerDelta * 0.16 * Math.min(1, mSpeed / 10), -0.08, 0.08);
+          const targetPitch = isBoosting && mSpeed > 5 ? -0.035 : 0;
+          mount.obj.rotation.z += (targetRoll - mount.obj.rotation.z) * (1 - Math.exp(-9 * dt));
+          mount.obj.rotation.x += (targetPitch - mount.obj.rotation.x) * (1 - Math.exp(-8 * dt));
+          avatar.root.rotation.z = 0;
+        } else {
+          avatar.root.rotation.z = 0;
         }
 
         // Animate ridden animal limbs in sync with riding speed
@@ -1471,6 +1582,14 @@ export function createPlayerController(scene, camera, controls) {
           avatar.legR.rotation.set(-1.35, 0, 0);
           avatar.armL.rotation.x = -1.12;
           avatar.armR.rotation.x = -1.12;
+        } else if (mount.kind === 'moto') {
+          // Leaning forward riding the Moto GS 1250 gripping wide handlebars!
+          avatar.bodyGroup.position.y = -0.26 + rideBob * 0.5;
+          avatar.bodyGroup.rotation.x = 0.24;
+          avatar.legL.rotation.set(-0.95, 0, 0.26);
+          avatar.legR.rotation.set(-0.95, 0, -0.26);
+          avatar.armL.rotation.x = -1.22;
+          avatar.armR.rotation.x = -1.22;
         } else {
           // Seated straddling the back of the Dragon or Animal!
           avatar.bodyGroup.position.y = -0.34 + rideBob;
@@ -1675,9 +1794,11 @@ export function createPlayerController(scene, camera, controls) {
         }
       }
 
-      // Report live kills, ammo, stamina, reload, weapon & camera mode to HUD
+      // Report live kills, ammo, stamina, reload, weapon, camera mode & driver speed to HUD
       const staminaBucket = Math.round(state.stamina / 2) * 2;
-      const combatKey = `${state.kills}:${state.ammo}:${state.reserveAmmo}:${state.reloadTimer > 0 ? 1 : 0}:${staminaBucket}:${state.weaponId}:${state.cameraMode}`;
+      const speedKmh = mount ? Math.round(speed * 5.2) : 0;
+      const speedBucket = Math.round(speedKmh / 3) * 3;
+      const combatKey = `${state.kills}:${state.ammo}:${state.reserveAmmo}:${state.reloadTimer > 0 ? 1 : 0}:${staminaBucket}:${state.weaponId}:${state.cameraMode}:${speedBucket}:${isBoosting ? 1 : 0}`;
       if (combatKey !== state.lastCombatKey) {
         state.lastCombatKey = combatKey;
         onCombatStatsChange?.({
@@ -1690,6 +1811,8 @@ export function createPlayerController(scene, camera, controls) {
           weaponId: state.weaponId,
           weaponName: state.weaponName,
           cameraMode: state.cameraMode,
+          speedKmh,
+          isBoosting,
         });
       }
 
@@ -1764,12 +1887,40 @@ export function createPlayerController(scene, camera, controls) {
         }
       } else {
         fppWeapon.visible = false;
+        const targetFovBoost =
+          mount && speed > 4
+            ? Math.min(11, (speed / 24) * 10 + (isBoosting ? 3 : 0))
+            : isBoosting && speed > 4
+              ? 4.5
+              : 0;
+        const nextFovOffset = currentFovOffset + (targetFovBoost - currentFovOffset) * (1 - Math.exp(-5 * dt));
+        if (Math.abs(nextFovOffset - currentFovOffset) > 0.05) {
+          currentFovOffset = nextFovOffset;
+          camera.fov = baseCameraFov + currentFovOffset;
+          camera.updateProjectionMatrix();
+        }
+
+        // Smooth over-the-shoulder / cinematic chase camera in TPP!
         desiredTarget.set(
           avatar.root.position.x,
-          avatar.root.position.y + 1.35 + state.jumpOffset * 0.35,
+          avatar.root.position.y + (mount ? 1.55 : 1.38) + state.jumpOffset * 0.4,
           avatar.root.position.z
         );
         controls.target.lerp(desiredTarget, followAlpha);
+
+        // Gently swing TPP chase camera behind vehicle when driving Car or Moto GS!
+        if ((mount?.kind === 'car' || mount?.kind === 'moto') && speed > 3.5) {
+          const chaseDist = mount.kind === 'moto' ? 6.2 : 7.4;
+          const chaseHeight = mount.kind === 'moto' ? 2.75 : 3.25;
+          const idealX = mount.obj.position.x - Math.sin(mount.obj.rotation.y) * chaseDist;
+          const idealZ = mount.obj.position.z - Math.cos(mount.obj.rotation.y) * chaseDist;
+          const idealY = mount.obj.position.y + chaseHeight;
+          const chaseAlpha = 1 - Math.exp(-2.2 * dt);
+          camera.position.x += (idealX - camera.position.x) * chaseAlpha;
+          camera.position.z += (idealZ - camera.position.z) * chaseAlpha;
+          camera.position.y += (idealY - camera.position.y) * chaseAlpha;
+        }
+
         controls.autoRotate = false;
         controls.update();
         // Always keep TPP camera strictly above the actual terrain at camera's XZ

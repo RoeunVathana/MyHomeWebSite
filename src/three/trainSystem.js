@@ -212,8 +212,8 @@ function buildContinuousRailway(pts, sampleY, mats) {
     const yl = sampleY(curr[0] - rx * bedHalfW, curr[1] - rz * bedHalfW);
     const yr = sampleY(curr[0] + rx * bedHalfW, curr[1] + rz * bedHalfW);
     const yMax = Math.max(yl, yc, yr);
-    const yL = Math.max(yl + 0.24, yMax + 0.22);
-    const yR = Math.max(yr + 0.24, yMax + 0.22);
+    const yL = Math.max(yl + 0.14, yMax + 0.08);
+    const yR = Math.max(yr + 0.14, yMax + 0.08);
     const yMid = (yL + yR) * 0.5;
 
     bedL.push([curr[0] - rx * bedHalfW, yL, curr[1] - rz * bedHalfW]);
@@ -242,8 +242,8 @@ function buildContinuousRailway(pts, sampleY, mats) {
       curr[1] + rz * (railOffset + railHalfW),
     ]);
 
-    // Wooden railway sleeper tie at every segment
-    if (i < n - 1) {
+    // Wooden railway sleeper tie every 2nd dense segment (crisp spacing & fast rendering)
+    if (i < n - 1 && i % 2 === 0) {
       const yaw = Math.atan2(tx, tz);
       const sleeper = new THREE.Mesh(
         new THREE.BoxGeometry(2.05, 0.08, 0.26),
@@ -307,8 +307,9 @@ export function createTrainSystem() {
   const root = new THREE.Group();
   root.name = 'ScenicTrainSystem';
 
-  const TRACK_RX = 76.0;
-  const TRACK_RZ = 68.0;
+  // Grand outer valley railway loop (~660m circumference!)
+  const TRACK_RX = 112.0;
+  const TRACK_RZ = 98.0;
   const TRACK_CENTER_X = 8.0;
   const TRACK_CENTER_Z = 10.0;
 
@@ -381,8 +382,8 @@ export function createTrainSystem() {
     }),
   };
 
-  // Precompute smooth 96-point closed oval track polyline
-  const trackSteps = 96;
+  // Precompute dense 320-point closed oval track polyline so the grand loop hugs every valley & hill seamlessly!
+  const trackSteps = 320;
   const trackPts = [];
   for (let i = 0; i <= trackSteps; i += 1) {
     const a = (i / trackSteps) * Math.PI * 2;
@@ -434,7 +435,7 @@ export function createTrainSystem() {
   // === 4-CAR ANIMATED EXPRESS TRAIN (1 Locomotive + 3 Passenger Coaches) ===
   const trainGroup = new THREE.Group();
   const cars = [];
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     const car = createTrainCar(i === 0, mats);
     trainGroup.add(car);
     cars.push(car);
@@ -458,9 +459,9 @@ export function createTrainSystem() {
   // === RAILROAD CROSSING TRAFFIC LIGHTS & BARRIER GATES (at all 3 Highway × Train Crossings!) ===
   const crossingsGroup = new THREE.Group();
   const crossingConfigs = [
-    { id: 'front', x: 4.4, z: 77.9, roadYaw: 0 },            // Main Front Highway × Railway
-    { id: 'west', x: -68.0, z: 8.2, roadYaw: Math.PI / 2 },  // West Country Route × Railway
-    { id: 'east', x: 82.9, z: -1.5, roadYaw: Math.PI / 2 },  // East Country Route × Railway
+    { id: 'front', x: 3.8, z: 107.9, roadYaw: 0 },            // Main Front Highway × Grand Railway
+    { id: 'west', x: -104.0, z: 8.2, roadYaw: Math.PI / 2 },  // West Country Route × Grand Railway
+    { id: 'east', x: 119.2, z: -1.5, roadYaw: Math.PI / 2 },  // East Country Route × Grand Railway
   ];
   const crossings = crossingConfigs.map((cfg) => {
     const cosY = Math.cos(cfg.roadYaw);
@@ -534,8 +535,8 @@ export function snapTrainSystemToGround(trainSys, sampleY) {
 export function updateTrainSystem(trainSys, t, dt = 0.016) {
   if (!trainSys) return;
   const sampleY = trainSys.groundSampler;
-  const speed = 0.145; // smooth scenic express speed around the 380m valley loop
-  const carAngularGap = 0.076; // keeps all 4 cars neatly coupled along every curve!
+  const speed = 0.105; // smooth scenic express speed around the grand ~660m valley loop
+  const carAngularGap = 0.052; // keeps all 6 cars neatly coupled along every curve!
 
   for (let i = 0; i < trainSys.cars.length; i += 1) {
     const car = trainSys.cars[i];
@@ -554,7 +555,7 @@ export function updateTrainSystem(trainSys, t, dt = 0.016) {
     const segLen = Math.hypot(xA - x, zA - z) || 1;
     const pitch = -Math.atan2(gyA - gy, segLen);
 
-    car.position.set(x, gy + 0.44, z);
+    car.position.set(x, gy + 0.34, z);
     car.rotation.order = 'YXZ';
     car.rotation.y = Math.atan2(vx, vz);
     car.rotation.x = THREE.MathUtils.clamp(pitch, -0.25, 0.25);
