@@ -312,6 +312,21 @@ export function createBackyardItems(stores) {
     phase: 0,
   });
 
+  // 4 Lush Glowing Cyber-Planters framing the fountain deck
+  const foliageMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.75 });
+  for (let i = 0; i < 4; i += 1) {
+    const pa = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const px = Math.cos(pa) * 1.82;
+    const pz = Math.sin(pa) * 1.82;
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.28, 10), darkMetal);
+    pot.position.set(px, deckTopY + 0.22, pz);
+    const shrub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), foliageMat);
+    shrub.position.set(px, deckTopY + 0.46, pz);
+    const glowBud = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), i % 2 === 0 ? cyanGlow : limeGlow);
+    glowBud.position.set(px, deckTopY + 0.72, pz);
+    plaza.add(pot, shrub, glowBud);
+  }
+
   plaza.add(basin, waterDisc, crystalCore, dropletsGroup, pulseRing);
   root.add(plaza);
 
@@ -516,21 +531,29 @@ export function createBackyardItems(stores) {
     root.add(pylon);
   });
 
-  // 6. Warm Backyard Garden Lantern Posts along the rear walkway
+  // 6. Stylish Cyber-Pagoda Garden Lantern Posts along the rear walkway
   [-8.5, -5.5, -2.5, 2.5, 5.5, 8.5].forEach((lx) => {
     const lantern = new THREE.Group();
     lantern.position.set(lx, 0.14, -2.7);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.24), slateMat);
+    plinth.position.y = 0.08;
     const post = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.07, 0.78, 10),
+      new THREE.CylinderGeometry(0.055, 0.075, 0.84, 10),
       darkMetal
     );
-    post.position.y = 0.39;
+    post.position.y = 0.5;
     const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.115, 12, 12),
+      new THREE.OctahedronGeometry(0.14, 0),
       warmGlow
     );
-    bulb.position.y = 0.84;
-    lantern.add(post, bulb);
+    bulb.position.y = 0.98;
+    const capRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.14, 4),
+      darkMetal
+    );
+    capRoof.rotation.y = Math.PI / 4;
+    capRoof.position.y = 1.16;
+    lantern.add(plinth, post, bulb, capRoof);
     root.add(lantern);
   });
 

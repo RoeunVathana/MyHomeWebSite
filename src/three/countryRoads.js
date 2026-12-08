@@ -311,12 +311,29 @@ function createMotoGS(mats) {
   return moto;
 }
 
+function subdividePolyline(pts, maxStep = 1.6) {
+  if (pts.length < 2) return pts;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i += 1) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const segs = Math.max(1, Math.ceil(dist / maxStep));
+    for (let s = 1; s <= segs; s += 1) {
+      const t = s / segs;
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return out;
+}
+
 /**
  * Helper: builds a 100% continuous, seamless asphalt ribbon + stone side curbs
- * along a polyline, conforming smoothly to `sampleY(x, z)` with ZERO stair-step joints!
+ * along a polyline, conforming smoothly to `sampleY(x, z)` with ZERO floating bridges!
  */
-function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat, sidewalkMat) {
+function buildContinuousRibbon(rawPts, width, closed, sampleY, roadMat, curbMat, sidewalkMat) {
   const group = new THREE.Group();
+  const pts = subdividePolyline(rawPts, 1.55);
   const n = pts.length;
   if (n < 2) return group;
 
@@ -359,13 +376,12 @@ function buildContinuousRibbon(pts, width, closed, sampleY, roadMat, curbMat, si
     const rrx = curr[0] + rx * halfW;
     const rrz = curr[1] + rz * halfW;
 
-    // Keep every road ribbon cleanly above convex hill crests (ZERO grass poking through!)
+    // Hug the exact grass terrain closely on both edges (ZERO floating bridges AND ZERO grass poke-through!)
     const yc = sampleY(curr[0], curr[1]);
     const yl = sampleY(lx, lz);
     const yr = sampleY(rrx, rrz);
-    const yMax = Math.max(yl, yc, yr);
-    const yL = Math.max(yl + 0.22, yMax + 0.16);
-    const yR = Math.max(yr + 0.22, yMax + 0.16);
+    const yL = Math.max(yl, yc - 0.12) + 0.11;
+    const yR = Math.max(yr, yc - 0.12) + 0.11;
 
     const sidewalkLx = curr[0] - rx * (halfW + curbW + sidewalkW);
     const sidewalkLz = curr[1] - rz * (halfW + curbW + sidewalkW);
@@ -558,7 +574,8 @@ export function createCountryRoads() {
     metalness: 0.08,
     side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
   const curbMat = new THREE.MeshStandardMaterial({
     color: '#64748b',
@@ -984,15 +1001,15 @@ export function snapCountryRoadsToGround(roads, sampleY) {
   for (const dec of roads.decorations || []) {
     const baseH = sampleY(dec.x, dec.z);
     if (dec.yOffset && dec.yOffset > 0.05 && dec.yOffset < 0.3) {
-      // Crosswalk / intersection pad: sample 4 corners so no hill crest pokes through!
+      // Crosswalk / intersection pad: hug tightly above terrain so it neither floats nor clips!
       const hMax = Math.max(
         baseH,
-        sampleY(dec.x - 2.4, dec.z - 2.4),
-        sampleY(dec.x + 2.4, dec.z - 2.4),
-        sampleY(dec.x - 2.4, dec.z + 2.4),
-        sampleY(dec.x + 2.4, dec.z + 2.4)
+        sampleY(dec.x - 1.8, dec.z - 1.8),
+        sampleY(dec.x + 1.8, dec.z - 1.8),
+        sampleY(dec.x - 1.8, dec.z + 1.8),
+        sampleY(dec.x + 1.8, dec.z + 1.8)
       );
-      dec.obj.position.y = hMax + 0.28;
+      dec.obj.position.y = Math.min(hMax + 0.15, baseH + 0.22);
     } else {
       dec.obj.position.y = baseH + (dec.yOffset || 0);
     }

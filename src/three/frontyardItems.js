@@ -1,5 +1,40 @@
 import * as THREE from 'three';
 
+function createKioskScreenTexture(kicker, title, subtitle, accentHex) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d');
+
+  const bg = ctx.createLinearGradient(0, 0, 512, 320);
+  bg.addColorStop(0, '#0b132b');
+  bg.addColorStop(1, '#162447');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 320);
+
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 488, 296);
+
+  ctx.fillStyle = accentHex;
+  ctx.font = '800 28px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(kicker, 256, 86);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 44px system-ui, sans-serif';
+  ctx.fillText(title, 256, 168);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '600 26px system-ui, sans-serif';
+  ctx.fillText(subtitle, 256, 236);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createElevatedDeck(radius, topY, skirtMat, topMat, glowMat) {
   const g = new THREE.Group();
   const skirtHeight = topY + 0.7;
@@ -334,10 +369,28 @@ export function createFrontyardItems() {
   droneStation.add(innerRing, beam, drone);
   root.add(droneStation);
 
-  // 4. Double-Sided Glowing Designer Info Totems flanking the pathway (x = ±3.25, z = 4.9)
+  // 4. Double-Sided Smart HD Info Kiosks flanking the pathway (x = ±3.25, z = 4.9)
   [
-    { x: -3.25, z: 4.9, glow: cyanGlow, rotY: 0.35 },
-    { x: 3.25, z: 4.9, glow: roseGlow, rotY: -0.35 },
+    {
+      x: -3.25,
+      z: 4.9,
+      glow: cyanGlow,
+      rotY: 0.35,
+      accent: '#38bdf8',
+      kicker: 'ROEUNVATHANA · 3D HUB',
+      title: '4 LIVE WEBSITES',
+      sub: 'Walk or Click Any Door →',
+    },
+    {
+      x: 3.25,
+      z: 4.9,
+      glow: roseGlow,
+      rotY: -0.35,
+      accent: '#fb7185',
+      kicker: 'SHADOW WARFARE',
+      title: '⚔ BATTLE ARENA',
+      sub: 'Press E at Portal • 8 Chapters',
+    },
   ].forEach((k, idx) => {
     const kiosk = new THREE.Group();
     kiosk.position.set(k.x, 0.16, k.z);
@@ -354,19 +407,27 @@ export function createFrontyardItems() {
     );
     kStand.position.y = 0.74;
     const kScreen = new THREE.Mesh(
-      new THREE.BoxGeometry(0.88, 0.58, 0.08),
-      whiteArch
+      new THREE.BoxGeometry(0.96, 0.62, 0.08),
+      softNavy
     );
     kScreen.position.y = 1.44;
-    // Glowing screen on BOTH front and back so it looks great in 360°!
+    const screenTex = createKioskScreenTexture(k.kicker, k.title, k.sub, k.accent);
+    const screenMat = new THREE.MeshStandardMaterial({
+      map: screenTex,
+      emissiveMap: screenTex,
+      emissive: new THREE.Color('#ffffff'),
+      emissiveIntensity: 0.55,
+      roughness: 0.2,
+    });
+    // Crisp glowing HD UI screen on BOTH front and back so it looks great in 360°!
     const kFaceFront = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.46),
-      k.glow
+      new THREE.PlaneGeometry(0.86, 0.52),
+      screenMat
     );
-    kFaceFront.position.set(0, 1.44, 0.044);
+    kFaceFront.position.set(0, 1.44, 0.045);
     const kFaceBack = kFaceFront.clone();
     kFaceBack.rotation.y = Math.PI;
-    kFaceBack.position.z = -0.044;
+    kFaceBack.position.z = -0.045;
 
     const kHalo = new THREE.Mesh(
       new THREE.TorusGeometry(0.2, 0.022, 10, 24),

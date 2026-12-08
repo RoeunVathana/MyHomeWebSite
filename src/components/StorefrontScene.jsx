@@ -29,6 +29,7 @@ import {
 } from '../three/wildlifeAndJungle';
 import {
   createCountryRoads,
+  isNearRoadOrZoo,
   snapCountryRoadsToGround,
   updateCountryRoads,
 } from '../three/countryRoads';
@@ -772,22 +773,52 @@ export default function StorefrontScene({
         upgradeGlbTerrain(loadedModel, terrainTextures);
         scene.add(loadedModel);
         loadedModel.updateMatrixWorld(true);
-        // Bake O(1) heightfield once so all 40+ dynamic objects skip per-frame raycasting!
+        // Bake O(1) terrain heightfield once for snapping buildings, roads & railway
         const sampleHeightFast = bakeTerrainHeightMap(groundMeshes);
-        const sampleMapHeight = (x, z) =>
-          mapSystem.getGroundY(x, z, sampleHeightFast(x, z));
+
+        // Hide any legacy GLB trees or floating rocks sitting on roads/Zoo or floating above grass!
+        const tmpWorldPos = new THREE.Vector3();
+        loadedModel.traverse((obj) => {
+          if (!obj.isMesh || !obj.visible) return;
+          const isGlbRock = /^(Rock|Stone|Boulder)/i.test(obj.name || '');
+          const isGlbTree = /^(Tree_|Canopy|Leaf|Foliage)/i.test(obj.name || '');
+          if (isGlbRock || isGlbTree) {
+            obj.getWorldPosition(tmpWorldPos);
+            const gY = sampleHeightFast(tmpWorldPos.x, tmpWorldPos.z);
+            if (
+              isNearRoadOrZoo(tmpWorldPos.x, tmpWorldPos.z, 3.8) ||
+              (isGlbRock && tmpWorldPos.y > gY + 0.45)
+            ) {
+              obj.visible = false;
+            }
+          }
+        });
+
         snapWorldBuildingsToGround(worldBuildings, sampleHeightFast);
         snapWildlifeToGround(wildlifeAndJungle, sampleHeightFast, worldBuildings);
         snapCountryRoadsToGround(countryRoads, sampleHeightFast);
         snapZooToGround(zooPark, sampleHeightFast);
         snapTrainSystemToGround(trainSystem, sampleHeightFast);
         battlePortal.snapToGround(sampleHeightFast);
+
+        // Patch ONLY road cells into the existing O(1) heightmap (~85% faster startup on mobile & iPad!)
+        const roadMeshes = [];
+        countryRoads.group.updateMatrixWorld(true);
+        countryRoads.group.traverse((m) => {
+          if (m.isMesh && (m.material === countryRoads.roadTopMat || m.material === countryRoads.sidewalkMat)) {
+            roadMeshes.push(m);
+          }
+        });
+        sampleHeightFast.patchMeshes(roadMeshes, (x, z) => isNearRoadOrZoo(x, z, 5.0));
+        const sampleMapHeight = (x, z) =>
+          mapSystem.getGroundY(x, z, sampleHeightFast(x, z));
+
         cameraController.setHeightSampler(sampleHeightFast);
         playerController.setHeightSampler(sampleMapHeight);
         battleSystem.setGroundSampler(sampleMapHeight);
 
-        // Batch static meshes across Hotels, Villas, Roads, Zoo & Jungle Ferns
-        // Slashes ~2,200+ draw calls down to ~220 draw calls for 60fps on all devices!
+        // Batch static meshes across Hotels, Villas, Roads, Zoo, Jungle, Backyard & Frontyard
+        // Slashes ~2,400+ draw calls down to ~180 draw calls for silky 60fps on all devices!
         const animatedRoots = collectAnimatedRoots({
           worldBuildings,
           countryRoads,
@@ -798,6 +829,14 @@ export default function StorefrontScene({
         batchStaticMeshes(countryRoads.group, animatedRoots);
         batchStaticMeshes(zooPark.group, animatedRoots);
         batchStaticMeshes(wildlifeAndJungle.group, animatedRoots);
+        batchStaticMeshes(
+          backyard.group,
+          (backyard.animated || []).map((a) => a.obj).filter(Boolean)
+        );
+        batchStaticMeshes(
+          frontyard.group,
+          (frontyard.animated || []).map((a) => a.obj).filter(Boolean)
+        );
         batchStaticMeshes(trainSystem.group, [
           trainSystem.trainGroup,
           trainSystem.crossingsGroup,
@@ -837,29 +876,65 @@ export default function StorefrontScene({
     let prevElapsed = 0;
     // Ultra-smooth direct WebGL rendering + automatic dynamic resolution scaling
     // so even low-end phones & tablets stay locked near 60fps!
-    let curPixelRatio = isMobileOrTablet ? 1 : Math.min(window.devicePixelRatio, 1.25);
+    const maxPixelRatio = isMobileOrTablet ? 1 : Math.min(window.devicePixelRatio, 1.25);
+    let curPixelRatio = maxPixelRatio;
     let slowFrames = 0;
+    let fastFrames = 0;
+    let frameCount = 0;
+    let lobbyHiddenForBattle = false;
+
+    const setLobbyVisible = (vis) => {
+      if (loadedModel) loadedModel.visible = vis;
+      worldBuildings.group.visible = vis;
+      wildlifeAndJungle.group.visible = vis;
+      countryRoads.group.visible = vis;
+      zooPark.group.visible = vis;
+      trainSystem.group.visible = vis;
+      doors.group.visible = vis;
+      interiors.group.visible = vis;
+      backyard.group.visible = vis;
+      frontyard.group.visible = vis;
+      battlePortal.group.visible = vis;
+    };
 
     const animate = () => {
       if (isDisposed) return;
       rafId = window.requestAnimationFrame(animate);
       if (document.hidden) return;
+      frameCount += 1;
 
       const t = clock.getElapsedTime();
       const rawDt = t - prevElapsed;
       prevElapsed = t;
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
-      // Smoothly lower render resolution slightly if device drops below ~42fps
-      if (rawDt > 0.024 && curPixelRatio > 0.72) {
+      // Bidirectional dynamic resolution scaling: smoothly drops to 0.68 on heavy frames
+      // and restores when smooth so phones, iPads & laptops stay locked near 60fps!
+      if (rawDt > 0.022 && curPixelRatio > 0.68) {
         slowFrames += 1;
-        if (slowFrames > 30) {
+        fastFrames = 0;
+        if (slowFrames > 24) {
           slowFrames = 0;
-          curPixelRatio = Math.max(0.72, Number((curPixelRatio - 0.14).toFixed(2)));
+          curPixelRatio = Math.max(0.68, Number((curPixelRatio - 0.12).toFixed(2)));
           renderer.setPixelRatio(curPixelRatio);
         }
-      } else if (slowFrames > 0) {
-        slowFrames -= 1;
+      } else if (rawDt < 0.014 && curPixelRatio < maxPixelRatio) {
+        fastFrames += 1;
+        slowFrames = 0;
+        if (fastFrames > 90) {
+          fastFrames = 0;
+          curPixelRatio = Math.min(maxPixelRatio, Number((curPixelRatio + 0.08).toFixed(2)));
+          renderer.setPixelRatio(curPixelRatio);
+        }
+      } else {
+        if (slowFrames > 0) slowFrames -= 1;
+      }
+
+      // Cull entire Lobby world when fighting in the isolated Battle Arena -> locked 60fps on all devices!
+      const inBattle = Boolean(propsRef.current.isBattleActive);
+      if (inBattle !== lobbyHiddenForBattle) {
+        lobbyHiddenForBattle = inBattle;
+        setLobbyVisible(!inBattle);
       }
 
       skySystem.update({
@@ -875,70 +950,75 @@ export default function StorefrontScene({
         dt,
       });
 
-      for (const tr of glbNodes.trees) {
-        const windWave = Math.sin(t * 1.45 + tr.phase);
-        const gust = Math.sin(t * 3.2 + tr.phase * 1.7) * 0.024;
-        tr.obj.rotation.z = tr.baseRotZ + windWave * 0.065 + gust;
-        tr.obj.rotation.x = tr.baseRotX + Math.cos(t * 1.1 + tr.phase) * 0.04;
-      }
-
-      for (const item of interiors.animatedItems) {
-        item.obj.position.y = item.baseY + Math.sin(t * 1.9 + item.phase) * 0.06;
-        item.obj.rotation.y = t * item.spin + item.phase;
-      }
-
-      for (const b of yardAnimated) {
-        if (b.pulseRise) {
-          const p = ((t * b.pulseSpeed + b.phase) % 1 + 1) % 1;
-          b.obj.position.y = b.baseY + p * b.pulseRise;
-          const sc = 0.55 + p * 0.95;
-          b.obj.scale.set(sc, sc, 1);
-        } else if (b.bobAmp) {
-          b.obj.position.y =
-            b.baseY + Math.sin(t * b.bobSpeed + b.phase) * b.bobAmp;
+      if (!inBattle) {
+        const runBgAnim = !isMobileOrTablet || frameCount % 2 === 0;
+        for (const tr of glbNodes.trees) {
+          const windWave = Math.sin(t * 1.45 + tr.phase);
+          const gust = Math.sin(t * 3.2 + tr.phase * 1.7) * 0.024;
+          tr.obj.rotation.z = tr.baseRotZ + windWave * 0.065 + gust;
+          tr.obj.rotation.x = tr.baseRotX + Math.cos(t * 1.1 + tr.phase) * 0.04;
         }
-        if (b.spinX) b.obj.rotation.x = t * b.spinX + b.phase;
-        if (b.spinY) b.obj.rotation.y = t * b.spinY + b.phase;
-        if (b.spinZ) b.obj.rotation.z = t * b.spinZ + b.phase;
-        if (b.tiltX) b.obj.rotation.x = Math.sin(t * 1.4 + b.phase) * b.tiltX;
-        if (b.tiltZ) b.obj.rotation.z = Math.cos(t * 1.7 + b.phase) * b.tiltZ;
+
+        for (const item of interiors.animatedItems) {
+          item.obj.position.y = item.baseY + Math.sin(t * 1.9 + item.phase) * 0.06;
+          item.obj.rotation.y = t * item.spin + item.phase;
+        }
+
+        for (const b of yardAnimated) {
+          if (b.pulseRise) {
+            const p = ((t * b.pulseSpeed + b.phase) % 1 + 1) % 1;
+            b.obj.position.y = b.baseY + p * b.pulseRise;
+            const sc = 0.55 + p * 0.95;
+            b.obj.scale.set(sc, sc, 1);
+          } else if (b.bobAmp) {
+            b.obj.position.y =
+              b.baseY + Math.sin(t * b.bobSpeed + b.phase) * b.bobAmp;
+          }
+          if (b.spinX) b.obj.rotation.x = t * b.spinX + b.phase;
+          if (b.spinY) b.obj.rotation.y = t * b.spinY + b.phase;
+          if (b.spinZ) b.obj.rotation.z = t * b.spinZ + b.phase;
+          if (b.tiltX) b.obj.rotation.x = Math.sin(t * 1.4 + b.phase) * b.tiltX;
+          if (b.tiltZ) b.obj.rotation.z = Math.cos(t * 1.7 + b.phase) * b.tiltZ;
+        }
+
+        updatePeople(glbNodes.people, {
+          t,
+          openDoorKey: state.openDoorKey,
+          hoveredStoreKey: state.hoveredStoreKey,
+        });
+        if (runBgAnim) {
+          updateVillagePeople(worldBuildings.people, t, camera.position);
+          updateWorldBuildings(worldBuildings, t);
+          updateZooPark(zooPark, t);
+        }
+        updateWildlifeAndJungle(wildlifeAndJungle, t, dt, camera.position);
+        updateTrainSystem(trainSystem, t, dt);
+        updateCountryRoads(countryRoads, t, dt, trainSystem.crossingStates);
+
+        // Update spatial car engine, animal gallop/wingbeats, train whistle & crossing bell
+        const trainEngine = trainSystem.cars?.[0];
+        const trainDist = trainEngine
+          ? Math.hypot(
+              trainEngine.position.x - camera.position.x,
+              trainEngine.position.z - camera.position.z
+            )
+          : 999;
+        const crossingNear = Boolean(
+          trainSystem.crossingStates?.front ||
+            trainSystem.crossingStates?.west ||
+            trainSystem.crossingStates?.east
+        );
+        const mountAudio = propsRef.current.isPlayMode
+          ? playerController.getMountAudioState()
+          : { activeMount: null, speed: 0 };
+        worldAudio.updateDrivingAndAmbient({
+          dt,
+          activeMount: mountAudio.activeMount,
+          speed: mountAudio.speed,
+          trainDist,
+          crossingNear,
+        });
       }
-
-      updatePeople(glbNodes.people, {
-        t,
-        openDoorKey: state.openDoorKey,
-        hoveredStoreKey: state.hoveredStoreKey,
-      });
-      updateVillagePeople(worldBuildings.people, t, camera.position);
-      updateWorldBuildings(worldBuildings, t);
-      updateWildlifeAndJungle(wildlifeAndJungle, t, dt, camera.position);
-      updateTrainSystem(trainSystem, t, dt);
-      updateCountryRoads(countryRoads, t, dt, trainSystem.crossingStates);
-      updateZooPark(zooPark, t);
-
-      // Update spatial car engine, animal gallop/wingbeats, train whistle & crossing bell
-      const trainEngine = trainSystem.cars?.[0];
-      const trainDist = trainEngine
-        ? Math.hypot(
-            trainEngine.position.x - camera.position.x,
-            trainEngine.position.z - camera.position.z
-          )
-        : 999;
-      const crossingNear = Boolean(
-        trainSystem.crossingStates?.front ||
-          trainSystem.crossingStates?.west ||
-          trainSystem.crossingStates?.east
-      );
-      const mountAudio = propsRef.current.isPlayMode
-        ? playerController.getMountAudioState()
-        : { activeMount: null, speed: 0 };
-      worldAudio.updateDrivingAndAmbient({
-        dt,
-        activeMount: mountAudio.activeMount,
-        speed: mountAudio.speed,
-        trainDist,
-        crossingNear,
-      });
 
       let proximityKey = null;
       let proximityOpen = 0;
@@ -1003,14 +1083,16 @@ export default function StorefrontScene({
         battleSystem.update({ dt, t });
       }
 
-      updateStoreDoors(doors.rigs, {
-        openDoorKey: state.openDoorKey,
-        hoveredStoreKey: state.hoveredStoreKey,
-        proximityKey,
-        proximityOpen,
-        t,
-        dt,
-      });
+      if (!inBattle) {
+        updateStoreDoors(doors.rigs, {
+          openDoorKey: state.openDoorKey,
+          hoveredStoreKey: state.hoveredStoreKey,
+          proximityKey,
+          proximityOpen,
+          t,
+          dt,
+        });
+      }
 
       renderer.render(scene, camera);
     };

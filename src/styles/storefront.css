@@ -4706,3 +4706,280 @@ a:focus-visible {
   background: linear-gradient(90deg, #38bdf8, #a855f7, #ec4899);
   transition: width 0.12s linear;
 }
+
+
+/* =====================================================================
+   Global Master Style Polish — Day/Night Harmony, 2D Hub & Touch UI
+   ===================================================================== */
+
+/* Crisp Day-Mode glass contrast so UI stays vivid & readable against bright sky */
+.storefront-page.theme-day .top-controls,
+.storefront-page.theme-day .dock,
+.storefront-page.theme-day .game-hint-bar,
+.storefront-page.theme-day .hero-hud.compact .brand-row {
+  background: rgba(15, 23, 42, 0.76) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+.storefront-page.theme-day .hero-title {
+  text-shadow: 0 4px 20px rgba(255, 255, 255, 0.65);
+}
+
+/* Smooth glossy micro-interactions on Top Controls buttons */
+.top-controls button {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.top-controls button:hover {
+  transform: translateY(-1px);
+}
+
+.top-controls button:active {
+  transform: scale(0.96);
+}
+
+/* 2D Hub Overlay — Sleek Premium Bento Glass Cards */
+.hub-card {
+  position: relative;
+  overflow: hidden;
+  backdrop-filter: blur(18px) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease !important;
+}
+
+.hub-card:hover {
+  transform: translateY(-5px) !important;
+  border-color: var(--accent, #38bdf8) !important;
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.45), 0 0 28px color-mix(in srgb, var(--accent, #38bdf8) 28%, transparent) !important;
+}
+
+/* Sleek Neon-Rimmed Mobile & Tablet Touch Controls */
+.touch-joystick-base {
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.82), rgba(7, 12, 26, 0.9)) !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.48) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 0 18px rgba(56, 189, 248, 0.18) !important;
+}
+
+.touch-joystick-base.active {
+  border-color: #7dd3fc !important;
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.45), inset 0 0 22px rgba(56, 189, 248, 0.3) !important;
+}
+
+.mobile-combat-badge {
+  background: rgba(10, 16, 34, 0.86) !important;
+  border: 1px solid rgba(125, 211, 252, 0.36) !important;
+  backdrop-filter: blur(12px) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38) !important;
+}
+
+
+/* =====================================================================
+   iPad & Phone Ergonomic Touch Gameplay UI (Portrait + Landscape)
+   ===================================================================== */
+
+.storefront-page.battle-active .mobile-combat-badge {
+  display: none !important;
+}
+
+.mobile-play-controls {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.touch-act-btn {
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(148, 163, 184, 0.36);
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.86), rgba(8, 13, 28, 0.92));
+  color: #f8fafc;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.touch-act-btn:active,
+.touch-act-btn.firing {
+  transform: scale(0.91);
+}
+
+.touch-act-btn.fire-btn {
+  width: 76px !important;
+  height: 76px !important;
+  border-color: rgba(244, 63, 94, 0.78) !important;
+  background: linear-gradient(145deg, rgba(225, 29, 72, 0.92), rgba(159, 18, 57, 0.95)) !important;
+  box-shadow: 0 12px 32px rgba(244, 63, 94, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.32) !important;
+}
+
+.touch-act-btn.jump-action-btn {
+  border-color: rgba(74, 222, 128, 0.65) !important;
+  background: linear-gradient(145deg, rgba(22, 163, 74, 0.86), rgba(15, 23, 42, 0.92)) !important;
+}
+
+.touch-act-btn.boost-btn {
+  border-color: rgba(250, 204, 21, 0.65) !important;
+}
+
+.touch-act-btn.cam-btn.active {
+  border-color: #38bdf8 !important;
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.88), rgba(49, 46, 129, 0.92)) !important;
+}
+
+.touch-act-btn.reload-btn {
+  border-color: rgba(56, 189, 248, 0.6) !important;
+}
+
+/* iPad & Tablet Layout (769px – 1180px or coarse pointer) */
+@media (max-width: 1180px), (hover: none) and (pointer: coarse) {
+  .touch-joystick-base {
+    left: calc(20px + env(safe-area-inset-left, 0px)) !important;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 132px !important;
+    height: 132px !important;
+  }
+
+  .touch-action-cluster {
+    right: calc(18px + env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px)) !important;
+    display: grid !important;
+    grid-template-columns: repeat(3, auto);
+    align-items: end;
+    justify-items: center;
+    gap: 10px !important;
+  }
+
+  .sw-hud-vitals {
+    left: calc(16px + env(safe-area-inset-left, 0px));
+    bottom: calc(174px + env(safe-area-inset-bottom, 0px));
+    width: 215px;
+    padding: 9px 12px;
+  }
+
+  .sw-hud-ammo {
+    right: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(186px + env(safe-area-inset-bottom, 0px));
+    min-width: 130px;
+    padding: 8px 12px;
+  }
+
+  .sw-hud-ammo small {
+    display: none;
+  }
+
+  .driver-speedo-hud {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: auto;
+    top: calc(68px + env(safe-area-inset-top, 0px));
+    min-width: 150px;
+    padding: 8px 14px;
+  }
+
+  .mount-action-pill {
+    bottom: calc(168px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .sw-portal-prompt {
+    bottom: calc(168px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* Phone Layout (<= 768px) */
+@media (max-width: 768px) {
+  .top-controls {
+    top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+    right: calc(8px + env(safe-area-inset-right, 0px)) !important;
+    gap: 4px !important;
+    padding: 4px 5px !important;
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+  }
+
+  .touch-joystick-base {
+    width: 112px !important;
+    height: 112px !important;
+    left: calc(14px + env(safe-area-inset-left, 0px)) !important;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .touch-action-cluster {
+    right: calc(12px + env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 8px !important;
+  }
+
+  .touch-act-btn {
+    width: 52px !important;
+    height: 52px !important;
+  }
+
+  .touch-act-btn.fire-btn {
+    width: 68px !important;
+    height: 68px !important;
+  }
+
+  .sw-hud-mission {
+    top: calc(56px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    max-width: 196px;
+    padding: 8px 11px;
+  }
+
+  .sw-hud-mission strong { font-size: 13px; }
+  .sw-hud-obj { font-size: 11px; }
+
+  .sw-hud-topright {
+    top: calc(56px + env(safe-area-inset-top, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+  }
+
+  .sw-minimap svg {
+    width: 82px;
+    height: 82px;
+  }
+
+  .sw-radar-sweep {
+    width: 74px;
+    height: 74px;
+    top: 8px;
+    left: 8px;
+  }
+
+  .sw-hud-vitals {
+    bottom: calc(144px + env(safe-area-inset-bottom, 0px));
+    width: 174px;
+    padding: 7px 10px;
+  }
+
+  .sw-hud-ammo {
+    bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+    min-width: 108px;
+    padding: 6px 10px;
+  }
+
+  .sw-ammo-readout strong { font-size: 20px; }
+
+  /* Full-screen touch-friendly Battle Portal Modal on Phone */
+  .sw-modal-backdrop {
+    padding: 8px;
+  }
+
+  .sw-modal-shell.sw-v2 {
+    max-height: 94dvh;
+    border-radius: 18px;
+  }
+
+  .sw-modal-header {
+    padding: 12px 14px;
+    flex-wrap: wrap;
+  }
+
+  .sw-modal-body {
+    padding: 12px 14px;
+  }
+
+  .sw-chapter-list {
+    max-height: 180px;
+  }
+}

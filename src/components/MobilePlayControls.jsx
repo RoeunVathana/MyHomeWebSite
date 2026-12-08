@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
- * Full Phone, iPad & Tablet Play Mode Touch Controls:
- * - Bottom-left: Smooth 360° Analog Thumb Joystick (auto-boosts at outer edge!)
- * - Bottom-right: FIRE, JUMP / FLY UP, FLY DOWN (Dragon), RIDE/DRIVE/EXIT, and BOOST buttons
+ * Ergonomic Phone & iPad Touch Gameplay Controls (PUBG / COD Mobile layout):
+ * - Bottom-left: Smooth 360° Analog Thumb Joystick (auto-boosts at outer edge)
+ * - Bottom-right: Ergonomic arc with Hold-to-Fire, Jump/Fly Up, Reload (with ammo badge),
+ *   Crouch/Fly Down, Boost, TPP/FPP toggle, and contextual Drive/Ride/Fly button.
  */
 export default function MobilePlayControls({
   playControlsRef,
@@ -12,7 +13,31 @@ export default function MobilePlayControls({
 }) {
   const baseRef = useRef(null);
   const pointerIdRef = useRef(null);
+  const fireIntervalRef = useRef(null);
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+  const [isFiring, setIsFiring] = useState(false);
+
+  const stopFiring = () => {
+    setIsFiring(false);
+    if (fireIntervalRef.current) {
+      window.clearInterval(fireIntervalRef.current);
+      fireIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => () => stopFiring(), []);
+
+  const startFiring = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setIsFiring(true);
+    playControlsRef.current?.shoot?.();
+    if (!fireIntervalRef.current) {
+      fireIntervalRef.current = window.setInterval(() => {
+        playControlsRef.current?.shoot?.();
+      }, 115);
+    }
+  };
 
   const updateStick = (clientX, clientY) => {
     const el = baseRef.current;
@@ -29,11 +54,11 @@ export default function MobilePlayControls({
       dy = (dy / dist) * maxR;
     }
     const nx = dx / maxR;
-    const ny = -dy / maxR; // Up on screen = +forward
+    const ny = -dy / maxR;
     const mag = Math.hypot(nx, ny);
 
     setKnob({ x: dx, y: dy, active: true });
-    playControlsRef.current?.setTouchInput(nx, ny, mag > 0.82);
+    playControlsRef.current?.setTouchInput(nx, ny, mag > 0.84);
   };
 
   const resetStick = () => {
@@ -63,14 +88,17 @@ export default function MobilePlayControls({
   };
 
   const isFlyingDragon = mountStatus?.mounted && mountStatus?.kind === 'dragon';
+  const isFpp = combatStats?.cameraMode === 'first';
 
   return (
     <div className="mobile-play-controls" aria-label="Touch game controls">
-      {/* Compact live mobile stats badge */}
+      {/* Compact live mobile stats pill (auto-hidden in Battle Mode where full HUD is shown) */}
       <div className="mobile-combat-badge">
         <span>🎯 {combatStats?.kills ?? 0}</span>
         <span className="mobile-badge-sep">·</span>
-        <span>🔫 {combatStats?.ammo ?? 0}/{combatStats?.reserveAmmo ?? 48}</span>
+        <span>
+          🔫 {combatStats?.reloading ? 'RELOAD' : `${combatStats?.ammo ?? 0}/${combatStats?.reserveAmmo >= 900 ? '∞' : combatStats?.reserveAmmo ?? 48}`}
+        </span>
       </div>
 
       {/* Bottom-Left: 360° Smooth Analog Thumb Joystick */}
@@ -97,7 +125,7 @@ export default function MobilePlayControls({
         />
       </div>
 
-      {/* Bottom-Right: Full Touch Action Cluster */}
+      {/* Bottom-Right: Ergonomic Mobile/iPad Thumb Action Arc */}
       <div className="touch-action-cluster">
         {mountStatus && (
           <button
@@ -123,6 +151,18 @@ export default function MobilePlayControls({
 
         <button
           type="button"
+          className={`touch-act-btn cam-btn${isFpp ? ' active' : ''}`}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            playControlsRef.current?.toggleCameraMode?.();
+          }}
+        >
+          <span className="act-icon">📷</span>
+          <span className="act-lbl">{isFpp ? 'FPP' : 'TPP'}</span>
+        </button>
+
+        <button
+          type="button"
           className="touch-act-btn boost-btn"
           onPointerDown={(e) => {
             e.stopPropagation();
@@ -136,22 +176,20 @@ export default function MobilePlayControls({
           <span className="act-lbl">BOOST</span>
         </button>
 
-        {isFlyingDragon && (
-          <button
-            type="button"
-            className="touch-act-btn down-btn"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              playControlsRef.current?.setTouchAction('descend', true);
-            }}
-            onPointerUp={() => playControlsRef.current?.setTouchAction('descend', false)}
-            onPointerLeave={() => playControlsRef.current?.setTouchAction('descend', false)}
-            onPointerCancel={() => playControlsRef.current?.setTouchAction('descend', false)}
-          >
-            <span className="act-icon">⬇</span>
-            <span className="act-lbl">DOWN</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="touch-act-btn down-btn"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            playControlsRef.current?.setTouchAction('descend', true);
+          }}
+          onPointerUp={() => playControlsRef.current?.setTouchAction('descend', false)}
+          onPointerLeave={() => playControlsRef.current?.setTouchAction('descend', false)}
+          onPointerCancel={() => playControlsRef.current?.setTouchAction('descend', false)}
+        >
+          <span className="act-icon">{isFlyingDragon ? '⬇' : '🧎'}</span>
+          <span className="act-lbl">{isFlyingDragon ? 'DOWN' : 'CROUCH'}</span>
+        </button>
 
         <button
           type="button"
@@ -162,18 +200,20 @@ export default function MobilePlayControls({
           }}
         >
           <span className="act-icon">↻</span>
-          <span className="act-lbl">RELOAD</span>
+          <span className="act-lbl">
+            {combatStats?.reloading ? '...' : `${combatStats?.ammo ?? 0}`}
+          </span>
         </button>
 
         <button
           type="button"
-          className="touch-act-btn fire-btn"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            playControlsRef.current?.shoot();
-          }}
+          className={`touch-act-btn fire-btn${isFiring ? ' firing' : ''}`}
+          onPointerDown={startFiring}
+          onPointerUp={stopFiring}
+          onPointerLeave={stopFiring}
+          onPointerCancel={stopFiring}
         >
-          <span className="act-icon">🔫</span>
+          <span className="act-icon">🔥</span>
           <span className="act-lbl">FIRE</span>
         </button>
 

@@ -2,38 +2,45 @@ import * as THREE from 'three';
 
 /**
  * Bakes a fast O(1) bilinear-interpolated heightfield grid ONCE after the GLB Terrain loads.
- * Replaces 40+ slow per-frame Raycaster.intersectObjects calls with 4 array lookups (~0.0001ms),
- * making 3D World & Play Mode silky-smooth 60fps on phones, iPads, laptops, and desktops!
+ * Supports surgical `.patchMeshes(meshes, filterFn)` so asphalt roads only raycast cells near
+ * roads instead of re-baking the entire 12,500+ cell grid!
  */
 export function bakeTerrainHeightMap(groundMeshes, opts = {}) {
   const halfExtent = opts.halfExtent ?? 130;
-  const gridSize = opts.gridSize ?? 140; // 140x140 = 19,600 samples (~1.85m spacing)
+  const gridSize = opts.gridSize ?? 112; // 112x112 = 12,544 samples (~2.32m spacing, ~36% faster boot!)
   const heights = new Float32Array(gridSize * gridSize);
+  const span = halfExtent * 2;
+  const step = span / (gridSize - 1);
 
-  if (groundMeshes && groundMeshes.length > 0) {
+  const raycastIntoGrid = (meshes, filterFn = null, takeMax = false) => {
+    if (!meshes || meshes.length === 0) return;
     const raycaster = new THREE.Raycaster();
     const origin = new THREE.Vector3();
     const down = new THREE.Vector3(0, -1, 0);
-    const span = halfExtent * 2;
-    const step = span / (gridSize - 1);
 
     for (let gz = 0; gz < gridSize; gz += 1) {
       const z = -halfExtent + gz * step;
       const rowOffset = gz * gridSize;
       for (let gx = 0; gx < gridSize; gx += 1) {
         const x = -halfExtent + gx * step;
+        if (filterFn && !filterFn(x, z)) continue;
         origin.set(x, 60, z);
         raycaster.set(origin, down);
-        const hits = raycaster.intersectObjects(groundMeshes, false);
-        heights[rowOffset + gx] = hits.length > 0 ? hits[0].point.y : 0;
+        const hits = raycaster.intersectObjects(meshes, false);
+        if (hits.length > 0) {
+          const y = hits[0].point.y;
+          heights[rowOffset + gx] = takeMax ? Math.max(heights[rowOffset + gx], y) : y;
+        }
       }
     }
-  }
+  };
 
-  const invSpan = (gridSize - 1) / (halfExtent * 2);
+  raycastIntoGrid(groundMeshes, null, false);
+
+  const invSpan = (gridSize - 1) / span;
   const maxIdx = gridSize - 1;
 
-  return function sampleHeightFast(x, z) {
+  const sampleHeightFast = (x, z) => {
     const fx = (x + halfExtent) * invSpan;
     const fz = (z + halfExtent) * invSpan;
     if (fx <= 0 || fx >= maxIdx || fz <= 0 || fz >= maxIdx) {
@@ -55,4 +62,10 @@ export function bakeTerrainHeightMap(groundMeshes, opts = {}) {
     const h1 = h01 + (h11 - h01) * tx;
     return h0 + (h1 - h0) * tz;
   };
+
+  sampleHeightFast.patchMeshes = (meshes, filterFn = null) => {
+    raycastIntoGrid(meshes, filterFn, true);
+  };
+
+  return sampleHeightFast;
 }
